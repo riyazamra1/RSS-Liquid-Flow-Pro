@@ -70,27 +70,30 @@ There is intentionally no banner ad unit requirement. The AdMob App ID must be a
 - Never return OTP codes in production API responses.
 - Pending OTPs, account records and rate-limit state must use durable shared storage before production multi-instance/restart reliability is claimed. Current in-memory OTP/rate-limit state and encrypted local-file account storage are not sufficient for horizontally scaled or ephemeral hosting.
 
-## Android automatic updater
+## Android automatic updater — Google Play compliant
 
-- Android startup and the Settings update action must call the native updater, not merely reload the web page.
-- Read the fixed GitHub release asset `update.json` directly; do not call the unauthenticated GitHub Releases REST API on every startup.
-- Compare the remote `versionCode` with the installed package version.
-- Download the signed APK, verify the supplied SHA-256 checksum, then open Android's package installer through FileProvider.
-- Handle the Android unknown-app installation permission flow and resume installation after the user returns from Settings.
-- Preserve the same package ID and signing key across updates.
+- Android binary updates must use Google Play In-App Updates (Play Core), not self-downloaded APK installation.
+- On startup and from Settings, query Google Play for the available version.
+- Use an immediate update when Google Play permits it for critical updates; otherwise use a flexible update and complete/restart after Google Play reports the download is ready.
+- Let Google Play manage download, signature validation and installation.
+- Do not request `REQUEST_INSTALL_PACKAGES`.
+- Do not download APKs from GitHub and do not use FileProvider or an external package installer for self-updates.
+- Do not depend on a GitHub `update.json` file for Android app updates.
+- Play In-App Updates work for installations delivered by Google Play and supported internal app-sharing tracks. A sideloaded APK is not expected to receive Play Store update information.
+- Web/PWA asset updates remain separate and can refresh without replacing the Android binary.
+- Keep the same application ID and established signing key across releases.
 - Increment Android `versionCode` on every successful release build.
-- Publish the APK and matching `update.json` only after the main-branch release build succeeds.
-- Android requires the user to approve APK installation; silent installation is not promised or attempted. Auto-update means automatic checking/downloading and then Android's confirmation screen.
+- Produce a signed APK for device testing and a signed Android App Bundle (AAB) for Google Play Console.
 
 ## Release validation checklist
 
 A release is not complete until:
 1. Web production build and TypeScript checks pass.
-2. Android release APK builds, is signed, and package ID is verified as `com.riyaz.rssliquidflowpro`.
-3. APK signature identity matches the established signing key.
-4. `update.json` versionCode matches the APK versionCode and its SHA-256 matches the APK bytes.
-5. An older installed APK detects, downloads and launches the new APK installer on a real Android device.
+2. Android release APK and AAB both build and are signed.
+3. The APK package ID is verified as `com.riyaz.rssliquidflowpro`; the signing certificate matches the established key.
+4. The AAB is uploaded to a Google Play internal testing track and installed through Play.
+5. A newer internal-test version is detected by the app and the Play In-App Update flow completes on a real Android device.
 6. Registration, OTP delivery, OTP verification, login, password reset and progress restore pass a real inbox end-to-end test.
-7. Rewarded ads grant each reward only after an actual AdMob reward event; no banners appear; interstitial cadence is 20 levels.
+7. Rewarded ads grant each reward only after an actual AdMob reward event; no banners appear; interstitial cadence is 20 first-time level clears.
 8. Existing player progress survives app updates and account sign-in.
 9. Gameplay smoke tests cover level generation, valid/invalid pours, 75% fill cap, completed jar caps, victory and retry/life handling.
