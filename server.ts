@@ -594,6 +594,15 @@ async function startServer() {
   });
   app.use(express.json({ limit: '32kb' }));
 
+  app.get('/api/version', (_req: Request, res: Response) => {
+    res.json({
+      version: '2.5.4',
+      latestVersion: process.env.LATEST_APP_VERSION || '2.5.4',
+      releaseDate: '2026-11-28',
+      releaseNotes: 'Performance updates, liquid sorting physics & auto-sync enhancements.',
+    });
+  });
+
   // Check whether real email OTP delivery is configured (no secrets returned)
   app.get('/api/auth/email-status', (_req: Request, res: Response) => {
     const provider = detectEmailProvider();
@@ -651,14 +660,19 @@ async function startServer() {
       return;
     }
 
+    if (!isResendConfigured()) {
+      res.status(400).json({
+        ok: false,
+        code: 'EMAIL_NOT_CONFIGURED',
+        error: 'Email delivery is not configured on the server. Please configure RESEND_API_KEY and SENDER_EMAIL in AI Studio Settings -> Secrets.',
+      });
+      return;
+    }
+
     const otp = String(crypto.randomInt(100000, 1000000));
-    const isConfigured = isResendConfigured();
 
     try {
-      let provider: EmailProviderType = null;
-      if (isConfigured) {
-        provider = await sendRealOtpEmail(email, displayName, otp);
-      }
+      const provider = await sendRealOtpEmail(email, displayName, otp);
 
       pendingOtps.set(email, {
         email,
@@ -672,29 +686,13 @@ async function startServer() {
       res.json({
         ok: true,
         provider,
-        unconfiguredMode: !isConfigured,
-        devOtp: !isConfigured ? otp : undefined,
         expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
         cooldownSeconds: Math.floor(OTP_COOLDOWN_MS / 1000),
       });
-    } catch {
-      // Graceful local preview fallback: store OTP and return devOtp so user can verify instantly
-      pendingOtps.set(email, {
-        email,
-        displayName,
-        otpHash: hashOtp(email, otp),
-        expiresAt: now + OTP_TTL_MS,
-        attempts: 0,
-        lastSentAt: now,
-      });
-
-      res.json({
-        ok: true,
-        provider: 'local-preview',
-        unconfiguredMode: true,
-        devOtp: otp,
-        expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
-        cooldownSeconds: Math.floor(OTP_COOLDOWN_MS / 1000),
+    } catch (err: any) {
+      res.status(500).json({
+        ok: false,
+        error: `Could not send verification email: ${err?.message || 'Please check Resend API key.'}`,
       });
     }
   });
@@ -717,33 +715,40 @@ async function startServer() {
       return;
     }
 
-    const now = Date.now();
-    const otp = String(crypto.randomInt(100000, 1000000));
-    const isConfigured = isResendConfigured();
-
-    try {
-      if (isConfigured) {
-        await sendRealOtpEmail(email, account.displayName, otp);
-      }
-    } catch {
-      // Ignore send failure in local preview mode
+    if (!isResendConfigured()) {
+      res.status(400).json({
+        ok: false,
+        code: 'EMAIL_NOT_CONFIGURED',
+        error: 'Email delivery is not configured on the server. Please configure RESEND_API_KEY and SENDER_EMAIL in AI Studio Settings -> Secrets.',
+      });
+      return;
     }
 
-    pendingOtps.set(`reset:${email}`, {
-      email,
-      displayName: account.displayName,
-      otpHash: hashOtp(email, otp),
-      expiresAt: now + OTP_TTL_MS,
-      attempts: 0,
-      lastSentAt: now,
-    });
+    const now = Date.now();
+    const otp = String(crypto.randomInt(100000, 1000000));
 
-    res.json({
-      ok: true,
-      unconfiguredMode: !isConfigured,
-      devOtp: otp,
-      expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
-    });
+    try {
+      await sendRealOtpEmail(email, account.displayName, otp);
+
+      pendingOtps.set(`reset:${email}`, {
+        email,
+        displayName: account.displayName,
+        otpHash: hashOtp(email, otp),
+        expiresAt: now + OTP_TTL_MS,
+        attempts: 0,
+        lastSentAt: now,
+      });
+
+      res.json({
+        ok: true,
+        expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
+      });
+    } catch (err: any) {
+      res.status(500).json({
+        ok: false,
+        error: `Could not send password reset code: ${err?.message || 'Please check Resend API key.'}`,
+      });
+    }
   });
 
   // Verify reset OTP and set new password

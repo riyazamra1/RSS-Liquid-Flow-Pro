@@ -173,6 +173,8 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
     breakdown: LevelScoreBreakdown;
     coinsEarned: number;
     xpEarned: number;
+    comboMultiplier: number;
+    maxCombo: number;
     isPerfect: boolean;
     timeTakenSec: number;
     isNewBestTime: boolean;
@@ -186,6 +188,10 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
     timeSaved?: number;
     isImprovement: boolean;
   } | null>(null);
+  const [comboCount, setComboCount] = useState(0);
+  const [lastMoveTime, setLastMoveTime] = useState(0);
+  const [comboMultiplier, setComboMultiplier] = useState(1.0);
+  const [comboPopKey, setComboPopKey] = useState(0);
   const [lifeClockNow, setLifeClockNow] = useState(() => Date.now());
   const [animatedVictory, setAnimatedVictory] = useState<{
     baseScore: number;
@@ -516,7 +522,8 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
             : alreadyCleared
             ? 10
             : 20 + breakdown.stars * 10) + 15 + perfectBonus;
-        const xpEarned = 15 + breakdown.stars * 15 + (isPerfect ? 15 : 0);
+        const rawXp = 15 + breakdown.stars * 15 + (isPerfect ? 15 : 0);
+        const xpEarned = Math.round(rawXp * comboMultiplier);
 
         soundFx.victory(sfxEnabled);
         haptic('success');
@@ -541,6 +548,8 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
           breakdown,
           coinsEarned,
           xpEarned,
+          comboMultiplier,
+          maxCombo: comboCount,
           isPerfect,
           timeTakenSec,
           isNewBestTime,
@@ -607,6 +616,9 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
     setMoveBudget(levelData.moveLimit);
     setTimeLeft(levelData.timeLimit);
     setElapsedSec(0);
+    setComboCount(0);
+    setLastMoveTime(0);
+    setComboMultiplier(1.0);
     setFailReason(null);
     setOutOfLivesLocked(false);
     setResetConfirmOpen(false);
@@ -758,6 +770,23 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
       );
       const nextMoves = moves + 1;
       const willWin = isBoardSolved(next, levelData.capacity, jarTargetColors);
+
+      // Combo system update for consecutive fast perfect moves
+      const now = Date.now();
+      const timeSinceLast = lastMoveTime === 0 ? 0 : now - lastMoveTime;
+      let nextComboCount = 1;
+      if (lastMoveTime > 0 && timeSinceLast <= 6500) {
+        nextComboCount = comboCount + 1;
+      } else {
+        nextComboCount = 1;
+      }
+      setLastMoveTime(now);
+      setComboCount(nextComboCount);
+      const nextMultiplier = Math.min(2.5, 1.0 + (nextComboCount - 1) * 0.25);
+      setComboMultiplier(nextMultiplier);
+      if (nextComboCount >= 2) {
+        setComboPopKey((k) => k + 1);
+      }
 
       const prefersReduced =
         reduceMotion ||
@@ -1264,6 +1293,15 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
           {/* Level Targets Panel: Non-scrolling required jars + Time & Move Balance */}
           <div className="rounded-2xl theme-surface-glass backdrop-blur-md border px-2.5 py-1.5 shadow-[0_6px_16px_-10px_rgba(24,18,12,0.25)] flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
+              {comboCount >= 2 && (
+                <div
+                  key={comboPopKey}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-xl bg-gradient-to-r from-[#F59E0B] to-[#EF4444] text-white font-display text-[11px] font-black shadow-md animate-unlock-pop shrink-0"
+                >
+                  <Zap className="w-3 h-3 fill-current" />
+                  <span>{comboCount}× COMBO ({comboMultiplier.toFixed(2)}x XP)</span>
+                </div>
+              )}
               <div className="flex items-center gap-1 shrink-0">
                 <Target className="w-4 h-4 text-[#E55A3C] dark:text-[#2BD4C5]" />
                 <span className="font-display text-xs sm:text-sm font-bold theme-ink whitespace-nowrap">
@@ -2342,7 +2380,7 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
                 </div>
               )}
 
-              <div className="relative mt-2.5 flex items-center justify-center gap-3 text-xs font-bold tabular-nums">
+              <div className="relative mt-2.5 flex items-center justify-center gap-2 text-xs font-bold tabular-nums flex-wrap">
                 <span className="inline-flex items-center gap-1 text-[#9A5F0A] dark:text-[#F5BC38]">
                   <Coins className="w-3.5 h-3.5 text-[#E59B14]" />
                   <span>+{victoryInfo.coinsEarned} coins</span>
@@ -2352,6 +2390,15 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>+{victoryInfo.xpEarned} XP</span>
                 </span>
+                {victoryInfo.comboMultiplier > 1.0 && (
+                  <>
+                    <span aria-hidden="true" className="theme-ink-muted">·</span>
+                    <span className="inline-flex items-center gap-1 text-[#F59E0B] font-black">
+                      <Zap className="w-3.5 h-3.5 fill-current" />
+                      <span>{victoryInfo.comboMultiplier.toFixed(2)}x Combo XP (Max {victoryInfo.maxCombo}x)</span>
+                    </span>
+                  </>
+                )}
               </div>
 
               {victoryInfo.isPerfect && (

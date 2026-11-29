@@ -587,9 +587,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const [slideDirection, setSlideDirection] = useState<1 | -1>(1);
   const touchStartXRef = useRef<number | null>(null);
 
-  // Email delivery configuration status from server
-  const [emailConfigured, setEmailConfigured] = useState<boolean | null>(null);
-
   // Auth form state
   const [authTab, setAuthTab] = useState<'register' | 'login' | 'forgot' | 'reset'>('register');
   const [displayName, setDisplayName] = useState('');
@@ -599,8 +596,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [needsEmailConfigNotice, setNeedsEmailConfigNotice] = useState(false);
-  const [devOtpCode, setDevOtpCode] = useState<string | null>(null);
   const [resetEmail, setResetEmail] = useState('');
   const [resetOtpCode, setResetOtpCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -619,24 +614,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
   // Final celebration payload
   const [welcomePayload, setWelcomePayload] = useState<OnboardingAuthResult | null>(null);
-
-  // Query server email delivery status once
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/api/auth/email-status')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!cancelled && data && typeof data.configured === 'boolean') {
-          setEmailConfigured(data.configured);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setEmailConfigured(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // Step 1: Splash screen smooth progress -> auto advance to Step 2
   useEffect(() => {
@@ -731,7 +708,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
-    setNeedsEmailConfigNotice(false);
 
     const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail || !normalizedEmail.includes('@')) {
@@ -767,15 +743,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.ok) {
-          if (data.code === 'EMAIL_NOT_CONFIGURED') {
-            setNeedsEmailConfigNotice(true);
-          }
           setAuthError(data.error || 'Could not send verification email. Please try again.');
           return;
-        }
-
-        if (data.devOtp) {
-          setDevOtpCode(data.devOtp);
         }
         setOtpDigits(['', '', '', '', '', '']);
         setVerifyError(null);
@@ -849,9 +818,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       if (!res.ok || !data.ok) {
         setAuthError(data.error || 'Could not send password reset code.');
         return;
-      }
-      if (data.devOtp) {
-        setDevOtpCode(data.devOtp);
       }
       setForgotMessage(`Password reset code sent to ${normalizedEmail}.`);
       setAuthTab('reset');
@@ -1086,13 +1052,15 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           </div>
         </motion.div>
 
-        <footer className="absolute bottom-8 inset-x-0 px-6 flex flex-col items-center gap-1 text-center">
-          <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-[#8AB4CE]">
+        <footer className="absolute bottom-6 inset-x-0 px-6 flex flex-col items-center gap-1.5 text-center">
+          <p className="text-[10px] font-medium uppercase tracking-[0.2em] text-[#8AB4CE]">
             Crafted by
           </p>
-          <p className="text-xs sm:text-sm font-bold uppercase tracking-[0.22em] text-[#5EEAD4]">
-            Razeen Smart Solution
-          </p>
+          <img
+            src="./assets/aistudio/Razeen_Smart_Solutions_Full_Transparent_9da82e61.png"
+            alt="Razeen Smart Solution"
+            className="w-40 sm:w-48 h-auto object-contain drop-shadow-md"
+          />
           <p className="mt-0.5 text-xs font-medium text-[#A9CBE0] tabular-nums">
             Version {appVersion} · rssapps.net/games/liquid_flow
           </p>
@@ -1413,7 +1381,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 onClick={() => {
                   setAuthTab('register');
                   setAuthError(null);
-                  setNeedsEmailConfigNotice(false);
                 }}
                 className={`min-h-[42px] rounded-xl font-display text-sm font-bold transition-colors cursor-pointer ${
                   authTab === 'register'
@@ -1430,7 +1397,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 onClick={() => {
                   setAuthTab('login');
                   setAuthError(null);
-                  setNeedsEmailConfigNotice(false);
                 }}
                 className={`min-h-[42px] rounded-xl font-display text-sm font-bold transition-colors cursor-pointer ${
                   authTab === 'login'
@@ -1455,36 +1421,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             </div>
           )}
 
-          {devOtpCode && (
-            <div className="mt-4 p-3 rounded-2xl bg-[#E6F4EA] dark:bg-[#133824] border border-[#A8DAB5] dark:border-[#246342] text-[#137333] dark:text-[#81C995] text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span>
-                  <strong>Local Preview Code:</strong> <strong className="font-mono text-sm tracking-widest">{devOtpCode}</strong>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (authTab === 'reset') setResetOtpCode(devOtpCode);
-                  }}
-                  className="px-2.5 py-1 rounded-xl bg-[#2E8555] text-white font-bold text-[11px] cursor-pointer shrink-0"
-                >
-                  Autofill Code
-                </button>
-              </div>
-            </div>
-          )}
 
-          {authTab === 'register' && (emailConfigured === false || needsEmailConfigNotice) && (
-            <div className="mt-4 p-3 rounded-2xl bg-[#FFF6E5] dark:bg-[#2F2411] border border-[#F3D19C] dark:border-[#6B4E1B] text-[#7A4F0B] dark:text-[#FDE68A] text-xs leading-relaxed">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <div>
-                  <strong className="block font-bold">Email Delivery Preview Mode</strong>
-                  Verification codes will be displayed instantly on screen in local preview mode without needing external Resend API keys.
-                </div>
-              </div>
-            </div>
-          )}
 
           {authError && (
             <div

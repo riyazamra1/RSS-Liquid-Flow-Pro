@@ -46,6 +46,25 @@ export async function checkForAppUpdates(): Promise<UpdateCheckResult> {
 
   localStorage.setItem(LAST_CHECK_KEY, new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
 
+  try {
+    const res = await fetch('/api/version');
+    if (res.ok) {
+      const data = await res.json();
+      if (data && typeof data.latestVersion === 'string' && data.latestVersion !== CURRENT_APP_VERSION) {
+        return {
+          hasUpdate: true,
+          currentVersion: CURRENT_APP_VERSION,
+          latestVersion: data.latestVersion,
+          releaseNotes: data.releaseNotes || 'Performance optimizations & latest updates.',
+          releaseDate: data.releaseDate || 'Today',
+          requiresReinstall: false,
+        };
+      }
+    }
+  } catch {
+    // Fallback check
+  }
+
   // Check if a simulated or remote update is pending in local test storage
   const pending = localStorage.getItem(PENDING_UPDATE_KEY);
   if (pending && pending !== CURRENT_APP_VERSION) {
