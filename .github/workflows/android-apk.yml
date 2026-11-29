@@ -20,8 +20,8 @@ on:
       - ".github/workflows/android-apk.yml"
 
 concurrency:
-  group: rss-liquid-flow-pro-android-apk
-  cancel-in-progress: false
+  group: rss-liquid-flow-pro-android-apk-rss-updater
+  cancel-in-progress: true
 
 permissions:
   contents: write
