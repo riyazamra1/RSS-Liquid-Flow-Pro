@@ -70,20 +70,34 @@ There is intentionally no banner ad unit requirement. The AdMob App ID must be a
 - Never return OTP codes in production API responses.
 - Pending OTPs, account records and rate-limit state must use durable shared storage before production multi-instance/restart reliability is claimed. Current in-memory OTP/rate-limit state and encrypted local-file account storage are not sufficient for horizontally scaled or ephemeral hosting.
 
-## Android automatic updater — Google Play compliant
+## Android automatic updater — RSS-managed sideload updates
 
-- Android binary updates must use Google Play In-App Updates (Play Core), not self-downloaded APK installation.
-- On startup and from Settings, query Google Play for the available version.
-- Use an immediate update when Google Play permits it for critical updates; otherwise use a flexible update and complete/restart after Google Play reports the download is ready.
-- Let Google Play manage download, signature validation and installation.
-- Do not request `REQUEST_INSTALL_PACKAGES`.
-- Do not download APKs from GitHub and do not use FileProvider or an external package installer for self-updates.
-- Do not depend on a GitHub `update.json` file for Android app updates.
-- Play In-App Updates work for installations delivered by Google Play and supported internal app-sharing tracks. A sideloaded APK is not expected to receive Play Store update information.
-- Web/PWA asset updates remain separate and can refresh without replacing the Android binary.
-- Keep the same application ID and established signing key across releases.
-- Increment Android `versionCode` on every successful release build.
-- Produce a signed APK for device testing and a signed Android App Bundle (AAB) for Google Play Console.
+- Do not use Google Play In-App Updates or Google Play as the update source.
+- The Android app checks the public RSS GitHub Release manifest at startup, on app resume, and every six hours while running.
+- Manifest URL: `https://github.com/riyazamra1/RSS-Liquid-Flow-Pro/releases/latest/download/update.json`.
+- The manifest must include the exact package ID, monotonically increasing versionCode, versionName, APK HTTPS URL, and SHA-256 checksum.
+- The app downloads the APK in the background, validates the checksum before installation, and opens Android's native package installer using a FileProvider URI.
+- Android's `REQUEST_INSTALL_PACKAGES` special access is required. The user must explicitly approve this permission and confirm each installation; the app must never attempt to bypass Android's security prompt.
+- The APK package ID must remain `com.riyaz.rssliquidflowpro`, and every update must use the same established signing certificate. Android's package installer performs the signature compatibility check.
+- Build versionCode must increase on every CI build/release. Publish the signed APK and `update.json` to the fixed `rss-liquid-flow-pro-latest` GitHub Release.
+- Keep web/PWA asset updates separate from Android APK updates.
+
+## Account, OTP and cloud progress requirements
+
+- Use the existing RSS Core project key `rss-liquid-flow` and the existing `rss-central` D1 database; do not create another database or account.
+- Registration, login, email verification, password reset and session validation must be server-side and use Resend only.
+- Registration OTP: six digits, ten-minute expiry, one-time use, maximum five attempts, 45-second resend cooldown. Store only a keyed hash of the OTP and persist OTP, rate-limit, account and session records in shared D1 storage.
+- Sender must be `verify@rssapps.net`; no Gmail, SMTP, Firebase Auth or alternative email provider.
+- Passwords must be salted and hashed server-side; bearer sessions must be random, expiring, revocable and stored hashed or otherwise protected at rest.
+- Player progress must sync to RSS Core D1 per authenticated account. Store the complete versioned PlayerProgress snapshot, revision, updated timestamp and project scope; merge monotonically so completed levels, best scores, stars and unlocked levels never regress.
+- Restore cloud progress on login and after reinstall/new device. Keep local progress available offline and queue sync until connectivity returns.
+- Guest progress must never overwrite an existing signed-in account's cloud progress without an explicit conflict-safe merge.
+
+## AdMob production configuration
+
+- Production Android release requires valid `VITE_GOOGLE_ADMOB_APP_ID`, `VITE_GOOGLE_ADMOB_INTERSTITIAL_ID`, and `VITE_GOOGLE_ADMOB_REWARDED_ID` GitHub Actions secrets.
+- Non-main CI builds may use Google's official test IDs only. Main/release builds must reject missing or malformed production IDs and must never fall back to test IDs.
+- No banner ad unit or persistent banner display is permitted.
 
 ## Release validation checklist
 
