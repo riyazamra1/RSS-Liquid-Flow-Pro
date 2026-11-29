@@ -29,10 +29,26 @@ const GOOGLE_ADMOB_TEST_REWARDED_UNIT = 'ca-app-pub-3940256099942544/5224354917'
 const INTERSTITIAL_LEVEL_CADENCE = 20;
 const INTERSTITIAL_COOLDOWN_MS = 90 * 1000;
 
-let completedLevelsSinceLastInterstitial = 0;
+const INTERSTITIAL_PENDING_KEY = 'rss-liquid-flow-pro-interstitial-pending-milestone';
+const INTERSTITIAL_ATTEMPTED_KEY = 'rss-liquid-flow-pro-interstitial-attempted-milestone';
+let pendingInterstitialMilestone = 0;
 let lastInterstitialShownAt = 0;
 let adMobInitialized = false;
 let adMobInitialization: Promise<boolean> | null = null;
+
+function readMilestone(key: string): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    return Math.max(0, Math.floor(Number(window.localStorage.getItem(key)) || 0));
+  } catch {
+    return 0;
+  }
+}
+
+function writeMilestone(key: string, value: number): void {
+  if (typeof window === 'undefined') return;
+  try { window.localStorage.setItem(key, String(value)); } catch { /* storage may be unavailable */ }
+}
 
 function readProductionAdmobId(key: string, pattern: RegExp): string | null {
   const raw = (import.meta.env as unknown as Record<string, unknown> | undefined)?.[key];
@@ -122,15 +138,16 @@ export function updateAdSoundSetting(soundEnabled: boolean): void {
   }
 }
 
-export function recordLevelCompletionForInterstitial(): void {
-  completedLevelsSinceLastInterstitial += 1;
+export function recordLevelCompletionForInterstitial(totalLevelsCleared: number): void {
+  if (totalLevelsCleared < 1 || totalLevelsCleared % INTERSTITIAL_LEVEL_CADENCE !== 0) return;
+  pendingInterstitialMilestone = totalLevelsCleared;
+  writeMilestone(INTERSTITIAL_PENDING_KEY, totalLevelsCleared);
 }
 
 export function isInterstitialDue(): boolean {
-  return (
-    completedLevelsSinceLastInterstitial >= INTERSTITIAL_LEVEL_CADENCE &&
-    Date.now() - lastInterstitialShownAt >= INTERSTITIAL_COOLDOWN_MS
-  );
+  const pending = Math.max(pendingInterstitialMilestone, readMilestone(INTERSTITIAL_PENDING_KEY));
+  const attempted = readMilestone(INTERSTITIAL_ATTEMPTED_KEY);
+  return pending > attempted && Date.now() - lastInterstitialShownAt >= INTERSTITIAL_COOLDOWN_MS;
 }
 
 /** A single non-rewarded interstitial may be attempted at each 20-level milestone. */
@@ -142,7 +159,9 @@ export async function maybeShowInterstitialAd(
   if (!force && !isInterstitialDue()) return { status: 'skipped' };
 
   // Consume this milestone even if inventory is empty, so players are not asked again at level 21.
-  completedLevelsSinceLastInterstitial = 0;
+  const milestone = Math.max(pendingInterstitialMilestone, readMilestone(INTERSTITIAL_PENDING_KEY));
+  writeMilestone(INTERSTITIAL_ATTEMPTED_KEY, milestone);
+  pendingInterstitialMilestone = 0;
 
   const config = getAdNetworkConfig();
   if (!config.googleAdmobInterstitialUnitId || !(await ensureAdMobReady())) {
