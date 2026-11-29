@@ -75,7 +75,9 @@ export interface SpinWheelSegment {
 export interface SpinWheelRecord {
   lastFreeSpinDate: string | null; // YYYY-MM-DD
   lastSpinDate?: string | null; // YYYY-MM-DD
-  spinsToday?: number; // 0..3 daily spins used on lastSpinDate
+  spinsToday?: number; // daily spins used on lastSpinDate
+  bonusSpinsDate?: string | null; // YYYY-MM-DD date of rewarded bonus spin
+  bonusSpinsToday?: number; // 0..1 rewarded bonus spins earned today
   totalSpins: number;
   lastOutcomeLabel?: string;
 }
