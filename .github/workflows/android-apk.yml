@@ -60,6 +60,9 @@ jobs:
         run: |
           npm install --legacy-peer-deps --no-save --no-package-lock --no-audit --no-fund @capacitor/core@8.6.3 @capacitor/android@8.6.3 @capacitor/cli@8.6.3 @capacitor/assets@3.0.5 @capacitor-community/admob@8.5.1
 
+      - name: TypeScript validation
+        run: npm run lint
+
       - name: Build web application
         env:
           VITE_GOOGLE_ADMOB_APP_ID: ${{ secrets.VITE_GOOGLE_ADMOB_APP_ID }}
