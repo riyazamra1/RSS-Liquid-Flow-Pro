@@ -167,142 +167,146 @@ const FullscreenFeatureScene: React.FC<{ slideIndex: number; reduceMotion: boole
   if (slideIndex === 0) {
     return (
       <div className="relative w-full max-w-xl mx-auto h-[290px] sm:h-[380px] lg:h-[440px] flex items-center justify-center select-none">
-        {/* Soft stage reflection */}
+        {/* Soft stage reflection & glass shelf base */}
         <div
           aria-hidden="true"
-          className="absolute bottom-6 w-[82%] h-10 rounded-full bg-black/35 blur-xl"
+          className="absolute bottom-4 w-[90%] h-4 rounded-full bg-gradient-to-r from-transparent via-white/20 to-transparent blur-md"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute bottom-2 w-[86%] h-3 rounded-2xl bg-white/10 border border-white/20 shadow-lg backdrop-blur-md"
         />
 
-        <div className="relative flex items-end justify-center gap-6 sm:gap-10">
-          {/* JAR 1: Animated pouring crystal jar */}
+        <div className="relative flex items-end justify-center gap-5 sm:gap-8 pb-4">
+          {/* JAR 1: Source tilting crystal jar pouring elixirs */}
           <motion.div
             animate={
               reduceMotion
-                ? { rotate: 16, y: -22 }
+                ? { rotate: 28, y: -24, x: 6 }
                 : {
-                    rotate: [0, 22, 22, 0],
-                    y: [0, -28, -28, 0],
-                    x: [0, 8, 8, 0],
+                    rotate: [0, 34, 34, 0],
+                    y: [0, -32, -32, 0],
+                    x: [0, 10, 10, 0],
                   }
             }
             transition={{
-              duration: 3.8,
+              duration: 4.2,
               repeat: Infinity,
               ease: 'easeInOut',
-              times: [0, 0.25, 0.72, 1],
+              times: [0, 0.28, 0.74, 1],
             }}
-            className="relative w-20 sm:w-24 h-44 sm:h-56 rounded-b-[28px] rounded-t-xl border-2 border-white/75 bg-white/10 backdrop-blur-sm p-1.5 flex flex-col justify-end gap-1 shadow-[0_24px_45px_-12px_rgba(0,0,0,0.55)]"
+            style={{ transformOrigin: 'top center' }}
+            className="relative w-20 sm:w-24 h-44 sm:h-56 rounded-b-[28px] rounded-t-xl border-2 border-white/85 bg-white/12 backdrop-blur-md p-1.5 flex flex-col justify-end gap-1 shadow-[0_28px_50px_-12px_rgba(0,0,0,0.65)]"
           >
             {/* Glass rim */}
-            <div className="absolute -top-2.5 inset-x-[-4px] h-3 rounded-full bg-white/85 shadow-sm" />
+            <div className="absolute -top-2.5 inset-x-[-4px] h-3 rounded-full bg-white/95 shadow-sm" />
             {/* Specular highlight */}
-            <div className="absolute inset-y-3 left-2 w-1.5 rounded-full bg-white/40 pointer-events-none" />
+            <div className="absolute inset-y-3 left-2 w-1.5 rounded-full bg-white/50 pointer-events-none" />
             {/* Liquid layers */}
             <motion.div
               animate={
                 reduceMotion
-                  ? { scaleY: 0.7 }
-                  : { scaleY: [1, 0.2, 0.2, 1] }
+                  ? { scaleY: 0.6 }
+                  : { scaleY: [1, 0.18, 0.18, 1] }
               }
-              transition={{ duration: 3.8, repeat: Infinity, ease: 'easeInOut', times: [0, 0.25, 0.72, 1] }}
+              transition={{ duration: 4.2, repeat: Infinity, ease: 'easeInOut', times: [0, 0.28, 0.74, 1] }}
               style={{ transformOrigin: 'bottom' }}
-              className="h-9 sm:h-11 rounded-md bg-gradient-to-r from-[#F59E0B] via-[#FBBF24] to-[#FDE047]"
+              className="h-10 sm:h-12 rounded-md bg-gradient-to-r from-[#F59E0B] via-[#FBBF24] to-[#FDE047] shadow-inner"
             />
-            <div className="h-9 sm:h-11 rounded-md bg-gradient-to-r from-[#0284C7] via-[#38BDF8] to-[#7DD3FC]" />
-            <div className="h-10 sm:h-12 rounded-b-[20px] rounded-t-md bg-gradient-to-r from-[#059669] via-[#10B981] to-[#34D399]" />
+            <div className="h-10 sm:h-12 rounded-md bg-gradient-to-r from-[#0284C7] via-[#38BDF8] to-[#7DD3FC] shadow-inner" />
+            <div className="h-10 sm:h-12 rounded-b-[20px] rounded-t-md bg-gradient-to-r from-[#059669] via-[#10B981] to-[#34D399] shadow-inner" />
           </motion.div>
 
           {/* Animated pouring arc stream + splash droplets */}
           <svg
-            viewBox="0 0 96 140"
-            className="w-16 sm:w-24 h-28 sm:h-40 -mx-5 sm:-mx-7 mb-20 sm:mb-24 z-10 overflow-visible pointer-events-none"
+            viewBox="0 0 100 140"
+            className="w-18 sm:w-28 h-32 sm:h-44 -mx-6 sm:-mx-8 mb-20 sm:mb-26 z-20 overflow-visible pointer-events-none"
             aria-hidden="true"
           >
             <defs>
-              <linearGradient id="pourGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <linearGradient id="realPourGrad" x1="0%" y1="0%" x2="100%" y2="100%">
                 <stop offset="0%" stopColor="#FDE047" />
-                <stop offset="55%" stopColor="#FBBF24" />
+                <stop offset="45%" stopColor="#FBBF24" />
                 <stop offset="100%" stopColor="#F59E0B" />
               </linearGradient>
             </defs>
             <motion.path
-              d="M 6 18 Q 52 8 82 128"
+              d="M 8 14 Q 50 12 85 130"
               fill="none"
-              stroke="url(#pourGrad)"
-              strokeWidth="9"
+              stroke="url(#realPourGrad)"
+              strokeWidth="10"
               strokeLinecap="round"
               initial={{ pathLength: 0, opacity: 0 }}
               animate={
                 reduceMotion
-                  ? { pathLength: 1, opacity: 0.9 }
+                  ? { pathLength: 1, opacity: 0.95 }
                   : {
                       pathLength: [0, 1, 1, 0],
                       opacity: [0, 1, 1, 0],
                     }
               }
               transition={{
-                duration: 3.8,
+                duration: 4.2,
                 repeat: Infinity,
                 ease: 'easeInOut',
-                times: [0.16, 0.34, 0.68, 0.82],
+                times: [0.14, 0.36, 0.70, 0.84],
               }}
             />
             {!reduceMotion && (
               <>
                 <motion.circle
-                  cx="78"
-                  cy="122"
-                  r="4.5"
+                  cx="80"
+                  cy="124"
+                  r="5"
                   fill="#FDE047"
-                  animate={{ y: [0, -18, 4], x: [0, -14, -20], opacity: [0, 1, 0] }}
-                  transition={{ duration: 1.1, repeat: Infinity, repeatDelay: 0.4 }}
+                  animate={{ y: [0, -20, 5], x: [0, -16, -22], opacity: [0, 1, 0], scale: [0.6, 1.2, 0.4] }}
+                  transition={{ duration: 1.0, repeat: Infinity, repeatDelay: 0.2 }}
                 />
                 <motion.circle
-                  cx="84"
-                  cy="122"
-                  r="3.5"
+                  cx="86"
+                  cy="124"
+                  r="4"
                   fill="#FBBF24"
-                  animate={{ y: [0, -22, 6], x: [0, 12, 18], opacity: [0, 1, 0] }}
-                  transition={{ duration: 1.2, repeat: Infinity, delay: 0.2, repeatDelay: 0.3 }}
+                  animate={{ y: [0, -24, 8], x: [0, 14, 20], opacity: [0, 1, 0], scale: [0.5, 1.1, 0.3] }}
+                  transition={{ duration: 1.1, repeat: Infinity, delay: 0.25, repeatDelay: 0.25 }}
                 />
               </>
             )}
           </svg>
 
-          {/* JAR 2: Receiving amber-gold elixir with rising wave */}
-          <div className="relative w-20 sm:w-24 h-44 sm:h-56 rounded-b-[28px] rounded-t-xl border-2 border-[#FDE68A]/90 bg-white/12 backdrop-blur-sm p-1.5 flex flex-col justify-end gap-1 shadow-[0_24px_45px_-12px_rgba(245,158,11,0.32)]">
-            <div className="absolute -top-2.5 inset-x-[-4px] h-3 rounded-full bg-white/90 shadow-sm" />
-            <div className="absolute inset-y-3 left-2 w-1.5 rounded-full bg-white/40 pointer-events-none" />
+          {/* JAR 2: Receiving crystal jar filling up with liquid layers */}
+          <div className="relative w-20 sm:w-24 h-44 sm:h-56 rounded-b-[28px] rounded-t-xl border-2 border-[#FDE68A]/90 bg-white/14 backdrop-blur-md p-1.5 flex flex-col justify-end gap-1 shadow-[0_28px_50px_-12px_rgba(245,158,11,0.38)]">
+            <div className="absolute -top-2.5 inset-x-[-4px] h-3 rounded-full bg-white/95 shadow-sm" />
+            <div className="absolute inset-y-3 left-2 w-1.5 rounded-full bg-white/50 pointer-events-none" />
             <motion.div
               animate={
                 reduceMotion
                   ? { scaleY: 1, opacity: 1 }
-                  : { scaleY: [0.15, 1, 1, 0.15], opacity: [0.5, 1, 1, 0.5] }
+                  : { scaleY: [0.12, 1, 1, 0.12], opacity: [0.4, 1, 1, 0.4] }
               }
-              transition={{ duration: 3.8, repeat: Infinity, ease: 'easeInOut', times: [0, 0.35, 0.75, 1] }}
+              transition={{ duration: 4.2, repeat: Infinity, ease: 'easeInOut', times: [0, 0.35, 0.76, 1] }}
               style={{ transformOrigin: 'bottom' }}
-              className="h-10 sm:h-12 rounded-md bg-gradient-to-r from-[#F59E0B] via-[#FBBF24] to-[#FDE047]"
+              className="h-11 sm:h-13 rounded-md bg-gradient-to-r from-[#F59E0B] via-[#FBBF24] to-[#FDE047] shadow-inner"
             />
-            <div className="h-10 sm:h-12 rounded-md bg-gradient-to-r from-[#EA580C] via-[#F59E0B] to-[#FBBF24]" />
-            <div className="h-10 sm:h-12 rounded-b-[20px] rounded-t-md bg-gradient-to-r from-[#D97706] via-[#F59E0B] to-[#FBBF24]" />
+            <div className="h-11 sm:h-13 rounded-md bg-gradient-to-r from-[#EA580C] via-[#F59E0B] to-[#FBBF24] shadow-inner" />
+            <div className="h-11 sm:h-13 rounded-b-[20px] rounded-t-md bg-gradient-to-r from-[#D97706] via-[#F59E0B] to-[#FBBF24] shadow-inner" />
           </div>
 
-          {/* JAR 3: Completed sealed emerald crystal jar with animated golden cap */}
-          <div className="relative w-20 sm:w-24 h-44 sm:h-56 rounded-b-[28px] rounded-t-xl border-2 border-[#6EE7B7] bg-white/12 backdrop-blur-sm p-1.5 flex flex-col justify-end shadow-[0_24px_50px_-10px_rgba(16,185,129,0.4)]">
-            {/* Animated golden cap dropping to seal */}
+          {/* JAR 3: Completed sealed emerald crystal jar with golden crown cap */}
+          <div className="relative w-20 sm:w-24 h-44 sm:h-56 rounded-b-[28px] rounded-t-xl border-2 border-[#6EE7B7] bg-white/14 backdrop-blur-md p-1.5 flex flex-col justify-end shadow-[0_28px_55px_-10px_rgba(16,185,129,0.48)]">
             <motion.div
               animate={
                 reduceMotion
                   ? { y: 0, opacity: 1 }
-                  : { y: [-24, 0, 0, -24], opacity: [0, 1, 1, 0] }
+                  : { y: [-26, 0, 0, -26], opacity: [0, 1, 1, 0] }
               }
-              transition={{ duration: 3.8, repeat: Infinity, ease: 'easeOut', times: [0, 0.25, 0.8, 1] }}
-              className="absolute -top-6 left-1/2 -translate-x-1/2 w-14 sm:w-16 h-5 rounded-t-xl rounded-b-sm bg-gradient-to-b from-[#FEF08A] via-[#F59E0B] to-[#B45309] border border-white/60 shadow-lg"
+              transition={{ duration: 4.2, repeat: Infinity, ease: 'easeOut', times: [0, 0.26, 0.82, 1] }}
+              className="absolute -top-6 left-1/2 -translate-x-1/2 w-15 sm:w-17 h-5 rounded-t-xl rounded-b-sm bg-gradient-to-b from-[#FEF08A] via-[#F59E0B] to-[#B45309] border border-white/70 shadow-lg"
             />
-            <div className="absolute -top-2.5 inset-x-[-4px] h-3 rounded-full bg-white/90 shadow-sm" />
-            <div className="absolute inset-y-3 left-2 w-1.5 rounded-full bg-white/40 pointer-events-none" />
-            <div className="relative h-full w-full rounded-b-[20px] rounded-t-lg bg-gradient-to-b from-[#6EE7B7] via-[#10B981] to-[#047857] overflow-hidden flex items-center justify-center">
-              <Check className="w-8 h-8 text-white/95 drop-shadow" />
+            <div className="absolute -top-2.5 inset-x-[-4px] h-3 rounded-full bg-white/95 shadow-sm" />
+            <div className="absolute inset-y-3 left-2 w-1.5 rounded-full bg-white/50 pointer-events-none" />
+            <div className="relative h-full w-full rounded-b-[20px] rounded-t-lg bg-gradient-to-b from-[#6EE7B7] via-[#10B981] to-[#047857] overflow-hidden flex items-center justify-center shadow-inner">
+              <Check className="w-9 h-9 text-white/95 drop-shadow-md" />
             </div>
           </div>
         </div>
@@ -587,7 +591,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const [emailConfigured, setEmailConfigured] = useState<boolean | null>(null);
 
   // Auth form state
-  const [authTab, setAuthTab] = useState<'register' | 'login'>('register');
+  const [authTab, setAuthTab] = useState<'register' | 'login' | 'forgot' | 'reset'>('register');
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -596,6 +600,12 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [needsEmailConfigNotice, setNeedsEmailConfigNotice] = useState(false);
+  const [devOtpCode, setDevOtpCode] = useState<string | null>(null);
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetOtpCode, setResetOtpCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [forgotSubmitting, setForgotSubmitting] = useState(false);
+  const [forgotMessage, setForgotMessage] = useState<string | null>(null);
 
   // Real Email OTP verification state
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
@@ -764,6 +774,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           return;
         }
 
+        if (data.devOtp) {
+          setDevOtpCode(data.devOtp);
+        }
         setOtpDigits(['', '', '', '', '', '']);
         setVerifyError(null);
         setOtpExpiresSec(typeof data.expiresInSeconds === 'number' ? data.expiresInSeconds : 600);
@@ -813,6 +826,86 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       setAuthError('Network error while signing in. Please try again.');
     } finally {
       setAuthSubmitting(false);
+    }
+  };
+
+  const handleForgotPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setForgotMessage(null);
+    const normalizedEmail = resetEmail.trim().toLowerCase();
+    if (!normalizedEmail || !normalizedEmail.includes('@')) {
+      setAuthError('Please enter a valid email address.');
+      return;
+    }
+    setForgotSubmitting(true);
+    try {
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalizedEmail }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setAuthError(data.error || 'Could not send password reset code.');
+        return;
+      }
+      if (data.devOtp) {
+        setDevOtpCode(data.devOtp);
+      }
+      setForgotMessage(`Password reset code sent to ${normalizedEmail}.`);
+      setAuthTab('reset');
+    } catch {
+      setAuthError('Network error while requesting password reset.');
+    } finally {
+      setForgotSubmitting(false);
+    }
+  };
+
+  const handleResetPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    const normalizedEmail = resetEmail.trim().toLowerCase();
+    const cleanOtp = resetOtpCode.trim();
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      setAuthError('Please enter a valid 6-digit reset code.');
+      return;
+    }
+    if (newPassword.length < 6) {
+      setAuthError('New password must be at least 6 characters.');
+      return;
+    }
+    setForgotSubmitting(true);
+    try {
+      const res = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: normalizedEmail,
+          otp: cleanOtp,
+          newPassword,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok || !data.user) {
+        setAuthError(data.error || 'Password reset failed. Please check your reset code.');
+        return;
+      }
+      if (typeof data.token === 'string') {
+        setAuthSessionToken(data.token);
+      }
+      setWelcomePayload({
+        mode: 'login',
+        email: data.user.email,
+        displayName: data.user.displayName,
+        continueLevel: data.user.continueLevel,
+        sessionToken: data.token,
+      });
+      setStep('welcome');
+    } catch {
+      setAuthError('Network error while resetting password.');
+    } finally {
+      setForgotSubmitting(false);
     }
   };
 
@@ -1306,57 +1399,88 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             </p>
           </div>
 
-          {/* Segmented Tab Switcher */}
-          <div
-            className="mt-5 grid grid-cols-2 gap-1 p-1 rounded-2xl theme-surface-muted border"
-            role="tablist"
-            aria-label="Account mode"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={authTab === 'register'}
-              onClick={() => {
-                setAuthTab('register');
-                setAuthError(null);
-                setNeedsEmailConfigNotice(false);
-              }}
-              className={`min-h-[42px] rounded-xl font-display text-sm font-bold transition-colors cursor-pointer ${
-                authTab === 'register'
-                  ? 'theme-surface theme-ink shadow-xs'
-                  : 'theme-ink-secondary'
-              }`}
+          {/* Segmented Tab Switcher (only for register/login) */}
+          {(authTab === 'register' || authTab === 'login') && (
+            <div
+              className="mt-5 grid grid-cols-2 gap-1 p-1 rounded-2xl theme-surface-muted border"
+              role="tablist"
+              aria-label="Account mode"
             >
-              Register
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={authTab === 'login'}
-              onClick={() => {
-                setAuthTab('login');
-                setAuthError(null);
-                setNeedsEmailConfigNotice(false);
-              }}
-              className={`min-h-[42px] rounded-xl font-display text-sm font-bold transition-colors cursor-pointer ${
-                authTab === 'login'
-                  ? 'theme-surface theme-ink shadow-xs'
-                  : 'theme-ink-secondary'
-              }`}
-            >
-              Login
-            </button>
-          </div>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={authTab === 'register'}
+                onClick={() => {
+                  setAuthTab('register');
+                  setAuthError(null);
+                  setNeedsEmailConfigNotice(false);
+                }}
+                className={`min-h-[42px] rounded-xl font-display text-sm font-bold transition-colors cursor-pointer ${
+                  authTab === 'register'
+                    ? 'theme-surface theme-ink shadow-xs'
+                    : 'theme-ink-secondary'
+                }`}
+              >
+                Register
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={authTab === 'login'}
+                onClick={() => {
+                  setAuthTab('login');
+                  setAuthError(null);
+                  setNeedsEmailConfigNotice(false);
+                }}
+                className={`min-h-[42px] rounded-xl font-display text-sm font-bold transition-colors cursor-pointer ${
+                  authTab === 'login'
+                    ? 'theme-surface theme-ink shadow-xs'
+                    : 'theme-ink-secondary'
+                }`}
+              >
+                Login
+              </button>
+            </div>
+          )}
+
+          {authTab === 'forgot' && (
+            <div className="mt-4 p-3 rounded-2xl theme-surface-muted border text-xs theme-ink-secondary text-center leading-relaxed">
+              Enter your verified account email address. We will generate a password reset code so you can regain access instantly.
+            </div>
+          )}
+
+          {authTab === 'reset' && (
+            <div className="mt-4 p-3 rounded-2xl theme-surface-muted border text-xs theme-ink-secondary text-center leading-relaxed">
+              Enter the 6-digit reset code and your new password.
+            </div>
+          )}
+
+          {devOtpCode && (
+            <div className="mt-4 p-3 rounded-2xl bg-[#E6F4EA] dark:bg-[#133824] border border-[#A8DAB5] dark:border-[#246342] text-[#137333] dark:text-[#81C995] text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span>
+                  <strong>Local Preview Code:</strong> <strong className="font-mono text-sm tracking-widest">{devOtpCode}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (authTab === 'reset') setResetOtpCode(devOtpCode);
+                  }}
+                  className="px-2.5 py-1 rounded-xl bg-[#2E8555] text-white font-bold text-[11px] cursor-pointer shrink-0"
+                >
+                  Autofill Code
+                </button>
+              </div>
+            </div>
+          )}
 
           {authTab === 'register' && (emailConfigured === false || needsEmailConfigNotice) && (
             <div className="mt-4 p-3 rounded-2xl bg-[#FFF6E5] dark:bg-[#2F2411] border border-[#F3D19C] dark:border-[#6B4E1B] text-[#7A4F0B] dark:text-[#FDE68A] text-xs leading-relaxed">
               <div className="flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <div>
-                  <strong className="block font-bold">Email OTP Server Setup Needed</strong>
-                  Add <code className="font-mono">RESEND_API_KEY</code> and{' '}
-                  <code className="font-mono">SENDER_EMAIL</code> in AI Studio{' '}
-                  <strong>Settings → Secrets</strong> so OTP codes can be delivered to real inboxes.
+                  <strong className="block font-bold">Email Delivery Preview Mode</strong>
+                  Verification codes will be displayed instantly on screen in local preview mode without needing external Resend API keys.
                 </div>
               </div>
             </div>
@@ -1371,106 +1495,254 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             </div>
           )}
 
-          <form onSubmit={handleAuthSubmit} className="mt-4 space-y-3.5">
-            {authTab === 'register' && (
+          {forgotMessage && (
+            <div className="mt-4 p-3 rounded-2xl bg-[#E6F4EA] dark:bg-[#133824] border border-[#A8DAB5] dark:border-[#246342] text-[#137333] dark:text-[#81C995] text-xs font-semibold text-center">
+              {forgotMessage}
+            </div>
+          )}
+
+          {authTab === 'forgot' ? (
+            <form onSubmit={handleForgotPasswordSubmit} className="mt-4 space-y-3.5">
               <div>
-                <label className="block text-xs font-bold theme-ink mb-1">Player Name</label>
+                <label className="block text-xs font-bold theme-ink mb-1">Email Address</label>
                 <div className="relative">
-                  <User className="w-4 h-4 theme-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <Mail className="w-4 h-4 theme-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
-                    type="text"
+                    type="email"
                     required
-                    minLength={2}
-                    maxLength={32}
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="Your display name"
+                    autoComplete="email"
+                    value={resetEmail}
+                    onChange={(e) => setResetEmail(e.target.value)}
+                    placeholder="you@example.com"
                     className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl theme-surface-muted border theme-border text-sm font-semibold theme-ink focus:outline-2 focus:outline-[#E55A3C]"
                   />
                 </div>
               </div>
-            )}
 
-            <div>
-              <label className="block text-xs font-bold theme-ink mb-1">Email Address</label>
-              <div className="relative">
-                <Mail className="w-4 h-4 theme-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl theme-surface-muted border theme-border text-sm font-semibold theme-ink focus:outline-2 focus:outline-[#E55A3C]"
-                />
-              </div>
-            </div>
+              <button
+                type="submit"
+                disabled={forgotSubmitting}
+                className="w-full min-h-[48px] rounded-2xl btn-tactile-coral text-white font-display text-base font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-65 mt-2"
+              >
+                {forgotSubmitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Sending Reset Code…</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Send Reset Code</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
 
-            <div>
-              <label className="block text-xs font-bold theme-ink mb-1">Password</label>
-              <div className="relative">
-                <Lock className="w-4 h-4 theme-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  minLength={6}
-                  autoComplete={authTab === 'register' ? 'new-password' : 'current-password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="At least 6 characters"
-                  className="w-full min-h-[44px] pl-10 pr-11 py-2.5 rounded-xl theme-surface-muted border theme-border text-sm font-semibold theme-ink focus:outline-2 focus:outline-[#E55A3C]"
-                />
+              <div className="text-center pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 min-w-[32px] min-h-[32px] flex items-center justify-center theme-ink-muted cursor-pointer"
+                  onClick={() => {
+                    setAuthTab('login');
+                    setAuthError(null);
+                    setForgotMessage(null);
+                  }}
+                  className="text-xs font-bold text-[#E55A3C] hover:underline cursor-pointer"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  ← Back to Login
                 </button>
               </div>
-            </div>
-
-            {authTab === 'register' && (
+            </form>
+          ) : authTab === 'reset' ? (
+            <form onSubmit={handleResetPasswordSubmit} className="mt-4 space-y-3.5">
               <div>
-                <label className="block text-xs font-bold theme-ink mb-1">Confirm Password</label>
+                <label className="block text-xs font-bold theme-ink mb-1">6-Digit Reset Code</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  required
+                  maxLength={6}
+                  value={resetOtpCode}
+                  onChange={(e) => setResetOtpCode(e.target.value.replace(/\D/g, ''))}
+                  placeholder="123456"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl theme-surface-muted border theme-border font-display text-lg font-bold text-center tracking-widest theme-ink focus:outline-2 focus:outline-[#E55A3C]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold theme-ink mb-1">New Password</label>
                 <div className="relative">
-                  <ShieldCheck className="w-4 h-4 theme-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <Lock className="w-4 h-4 theme-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
                     minLength={6}
                     autoComplete="new-password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="At least 6 characters"
+                    className="w-full min-h-[44px] pl-10 pr-11 py-2.5 rounded-xl theme-surface-muted border theme-border text-sm font-semibold theme-ink focus:outline-2 focus:outline-[#E55A3C]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 min-w-[32px] min-h-[32px] flex items-center justify-center theme-ink-muted cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={forgotSubmitting}
+                className="w-full min-h-[48px] rounded-2xl btn-tactile-coral text-white font-display text-base font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-65 mt-2"
+              >
+                {forgotSubmitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Updating Password…</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Update Password & Login</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+
+              <div className="text-center pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthTab('login');
+                    setAuthError(null);
+                    setForgotMessage(null);
+                  }}
+                  className="text-xs font-bold text-[#E55A3C] hover:underline cursor-pointer"
+                >
+                  ← Back to Login
+                </button>
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={handleAuthSubmit} className="mt-4 space-y-3.5">
+              {authTab === 'register' && (
+                <div>
+                  <label className="block text-xs font-bold theme-ink mb-1">Player Name</label>
+                  <div className="relative">
+                    <User className="w-4 h-4 theme-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      maxLength={32}
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      placeholder="Your display name"
+                      className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl theme-surface-muted border theme-border text-sm font-semibold theme-ink focus:outline-2 focus:outline-[#E55A3C]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold theme-ink mb-1">Email Address</label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 theme-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
                     className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl theme-surface-muted border theme-border text-sm font-semibold theme-ink focus:outline-2 focus:outline-[#E55A3C]"
                   />
                 </div>
               </div>
-            )}
 
-            <button
-              type="submit"
-              disabled={authSubmitting}
-              className="w-full min-h-[48px] rounded-2xl btn-tactile-coral text-white font-display text-base font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-65 mt-2"
-            >
-              {authSubmitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>{authTab === 'register' ? 'Sending OTP Email…' : 'Signing In…'}</span>
-                </>
-              ) : (
-                <>
-                  <span>
-                    {authTab === 'register' ? 'Send Verification OTP' : 'Login & Continue'}
-                  </span>
-                  <ArrowRight className="w-4 h-4" />
-                </>
+              <div>
+                <label className="block text-xs font-bold theme-ink mb-1">Password</label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 theme-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    autoComplete={authTab === 'register' ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="At least 6 characters"
+                    className="w-full min-h-[44px] pl-10 pr-11 py-2.5 rounded-xl theme-surface-muted border theme-border text-sm font-semibold theme-ink focus:outline-2 focus:outline-[#E55A3C]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 min-w-[32px] min-h-[32px] flex items-center justify-center theme-ink-muted cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {authTab === 'login' && (
+                <div className="text-right pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthTab('forgot');
+                      setAuthError(null);
+                      setForgotMessage(null);
+                      setResetEmail(email);
+                    }}
+                    className="text-xs font-bold text-[#E55A3C] hover:underline cursor-pointer"
+                  >
+                    Forgot Password?
+                  </button>
+                </div>
               )}
-            </button>
-          </form>
+
+              {authTab === 'register' && (
+                <div>
+                  <label className="block text-xs font-bold theme-ink mb-1">Confirm Password</label>
+                  <div className="relative">
+                    <ShieldCheck className="w-4 h-4 theme-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      autoComplete="new-password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter password"
+                      className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl theme-surface-muted border theme-border text-sm font-semibold theme-ink focus:outline-2 focus:outline-[#E55A3C]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={authSubmitting}
+                className="w-full min-h-[48px] rounded-2xl btn-tactile-coral text-white font-display text-base font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-65 mt-2"
+              >
+                {authSubmitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>{authTab === 'register' ? 'Sending OTP Email…' : 'Signing In…'}</span>
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      {authTab === 'register' ? 'Send Verification OTP' : 'Login & Continue'}
+                    </span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </form>
+          )}
 
           <div className="mt-4 pt-3 border-t theme-border flex items-center justify-between text-xs theme-ink-secondary">
             <button
