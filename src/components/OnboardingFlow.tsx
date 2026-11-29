@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { VictoryConfetti } from './VictoryConfetti';
 import { getCurrentAppVersion } from '../utils/updater';
+import type { PlayerProgress } from '../types/game';
 
 const RSS_CORE_API = 'https://rsscore.cv/api/v1';
 const RSS_PROJECT_KEY = 'rss-liquid-flow';
@@ -39,6 +40,7 @@ export interface OnboardingAuthResult {
   displayName: string;
   continueLevel: number;
   sessionToken?: string;
+  cloudProgress?: PlayerProgress;
 }
 
 interface OnboardingFlowProps {
@@ -56,6 +58,24 @@ let inMemorySessionToken: string | null = null;
 
 export function setAuthSessionToken(token: string | null): void {
   inMemorySessionToken = token;
+}
+
+export async function syncAccountProgress(progress: PlayerProgress): Promise<void> {
+  if (!inMemorySessionToken) return;
+  try {
+    await fetch(RSS_CORE_API + '/customer-progress', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${inMemorySessionToken}` },
+      body: JSON.stringify({ progress, updated_at: Date.now() }),
+    });
+  } catch { /* Local progress remains authoritative until the next successful sync. */ }
+}
+
+async function fetchCloudProgress(token: string): Promise<PlayerProgress | undefined> {
+  try {
+    const response = await fetch(RSS_CORE_API + '/customer-progress', { headers: { Authorization: `Bearer ${token}` } });
+    const data = await response.json().catch(() => ({}));
+    return response.ok && data.ok && data.progress && typeof data.progress === 'object' ? data.progress as PlayerProgress : undefined;
+  } catch { return undefined; }
 }
 
 export async function syncAccountLevel(_email: string, level: number): Promise<void> {
