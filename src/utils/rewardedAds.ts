@@ -52,7 +52,7 @@ export async function requestRewardedAd(
       immersiveMode: true,
     });
     const reward = await AdMob.showRewardVideoAd({ adId: prepared.adUnitId });
-    if (reward && Number(reward.amount) >= 0) {
+    if (reward && Number(reward.amount) > 0) {
       return { status: 'rewarded', message: 'Reward unlocked!' };
     }
     return { status: 'unavailable', message: unavailable };
