@@ -171,6 +171,7 @@ jobs:
           {
             "versionCode": ${VERSION_CODE},
             "versionName": "${VERSION_NAME}",
+            "packageName": "com.riyaz.rssliquidflowpro",
             "apkUrl": "${APK_URL}",
             "sha256": "${APK_SHA256}"
           }
