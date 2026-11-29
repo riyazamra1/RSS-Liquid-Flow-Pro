@@ -74,6 +74,7 @@ import {
   sendLifeToFriend,
 } from './utils/storage';
 import { applyThemeToDocument } from './utils/themes';
+import { syncAccountProgress } from './components/OnboardingFlow';
 import { requestRewardedAd } from './utils/rewardedAds';
 import { applyAppUpdate, checkForAppUpdates } from './utils/updater';
 import { checkNativeUpdate, downloadNativeUpdate, type AvailableUpdate } from './utils/appUpdater';
@@ -84,6 +85,7 @@ import {
 } from './utils/masteryLevels';
 import {
   loadReconciledProgress,
+  mergeProgressSnapshots,
   subscribeToRealtimeProgressSync,
   syncProgressToLocalStorage,
 } from './utils/progressSync';
@@ -137,6 +139,12 @@ export default function App() {
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
   }, []);
+
+  useEffect(() => {
+    if (!signedInEmail) return;
+    const timer = window.setTimeout(() => { void syncAccountProgress(progress); }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [progress, signedInEmail]);
 
   useEffect(() => {
     applyThemeToDocument(settings.theme);
@@ -398,7 +406,8 @@ export default function App() {
       } else {
         // Existing user resumes their own saved progress and server-verified level
         const accountBackup = loadAccountProgressBackup(normalizedEmail);
-        const base = accountBackup ?? createDefaultProgress();
+        const localBase = accountBackup ?? createDefaultProgress();
+        const base = result.cloudProgress ? mergeProgressSnapshots(localBase, result.cloudProgress) : localBase;
         const targetLevel = Math.max(1, base.currentLevel || 1, result.continueLevel || 1);
         const completedLevels = { ...base.completedLevels };
         const levelStars = { ...base.levelStars };
@@ -433,6 +442,7 @@ export default function App() {
         localStorage.setItem('rss-liquid-flow-auth', normalizedEmail);
         localStorage.setItem('rss-liquid-flow-onboarding-done', '1');
       }
+      setAuthSessionToken(result.sessionToken ?? null);
       setSignedInEmail(normalizedEmail);
       setShowOnboarding(false);
       setScreen('home');
