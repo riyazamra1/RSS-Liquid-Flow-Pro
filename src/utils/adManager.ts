@@ -72,10 +72,11 @@ function readProductionAdmobId(key: string, pattern: RegExp): string | null {
 }
 
 function resolveGoogleTestMode(): boolean {
-  if (import.meta.env.PROD) return false;
   const raw = import.meta.env?.VITE_GOOGLE_ADS_TEST_MODE;
-  if (typeof raw !== 'string' || !raw.trim()) return true;
-  return !['false', '0', 'off'].includes(raw.trim().toLowerCase());
+  if (typeof raw === 'string' && raw.trim()) {
+    return ['true', '1', 'on'].includes(raw.trim().toLowerCase());
+  }
+  return !import.meta.env.PROD;
 }
 
 export function getAdNetworkConfig(): AdNetworkConfig {
