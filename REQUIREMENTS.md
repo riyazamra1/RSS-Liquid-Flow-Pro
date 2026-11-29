@@ -103,10 +103,10 @@ There is intentionally no banner ad unit requirement. The AdMob App ID must be a
 
 A release is not complete until:
 1. Web production build and TypeScript checks pass.
-2. Android release APK and AAB both build and are signed.
+2. Android release APK builds, is signed with the established key, and passes `apksigner` verification.
 3. The APK package ID is verified as `com.riyaz.rssliquidflowpro`; the signing certificate matches the established key.
 4. A signed APK is uploaded as a GitHub Release asset with an `update.json` manifest; Android installs it through the system package installer after checksum verification.
-5. A newer internal-test version is detected by the app and the Play In-App Update flow completes on a real Android device.
+5. A newer RSS GitHub Release version is detected, downloaded, SHA-256 verified and handed to Android's package installer on a real Android device.
 6. Registration, OTP delivery, OTP verification, login, password reset and progress restore pass a real inbox end-to-end test.
 7. Rewarded ads grant each reward only after an actual AdMob reward event; no banners appear; interstitial cadence is 20 first-time level clears.
 8. Existing player progress survives app updates and account sign-in.
