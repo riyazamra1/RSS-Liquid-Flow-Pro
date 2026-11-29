@@ -30,6 +30,9 @@ import {
 import { VictoryConfetti } from './VictoryConfetti';
 import { getCurrentAppVersion } from '../utils/updater';
 
+const RSS_CORE_API = 'https://rsscore.cv/api/v1';
+const RSS_PROJECT_KEY = 'rss-liquid-flow';
+
 export interface OnboardingAuthResult {
   mode: 'register' | 'login';
   email: string;
@@ -732,13 +735,14 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
       setAuthSubmitting(true);
       try {
-        const res = await fetch('/api/auth/send-otp', {
+        const res = await fetch(RSS_CORE_API + '/customer-auth/send-otp', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             email: normalizedEmail,
-            displayName: cleanName,
+            display_name: cleanName,
             password,
+            project_key: RSS_PROJECT_KEY,
           }),
         });
         const data = await res.json().catch(() => ({}));
@@ -766,12 +770,13 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     // Existing account login via server API
     setAuthSubmitting(true);
     try {
-      const res = await fetch('/api/auth/login', {
+      const res = await fetch(RSS_CORE_API + '/customer-auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: normalizedEmail,
           password,
+          project_key: RSS_PROJECT_KEY,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -809,10 +814,10 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     }
     setForgotSubmitting(true);
     try {
-      const res = await fetch('/api/auth/forgot-password', {
+      const res = await fetch(RSS_CORE_API + '/customer-auth/forgot-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: normalizedEmail }),
+        body: JSON.stringify({ email: normalizedEmail, project_key: RSS_PROJECT_KEY }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
@@ -843,30 +848,35 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     }
     setForgotSubmitting(true);
     try {
-      const res = await fetch('/api/auth/reset-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: normalizedEmail,
-          otp: cleanOtp,
-          newPassword,
-        }),
+      const verifyRes = await fetch(RSS_CORE_API + '/customer-auth/verify-password-reset', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalizedEmail, code: cleanOtp, project_key: RSS_PROJECT_KEY }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok || !data.user) {
-        setAuthError(data.error || 'Password reset failed. Please check your reset code.');
+      const verifyData = await verifyRes.json().catch(() => ({}));
+      if (!verifyRes.ok || !verifyData.ok || !verifyData.reset_token) {
+        setAuthError(verifyData.error || 'Password reset code could not be verified.');
         return;
       }
-      if (typeof data.token === 'string') {
-        setAuthSessionToken(data.token);
-      }
-      setWelcomePayload({
-        mode: 'login',
-        email: data.user.email,
-        displayName: data.user.displayName,
-        continueLevel: data.user.continueLevel,
-        sessionToken: data.token,
+      const resetRes = await fetch(RSS_CORE_API + '/customer-auth/reset-password', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalizedEmail, reset_token: verifyData.reset_token, new_password: newPassword, project_key: RSS_PROJECT_KEY }),
       });
+      const resetData = await resetRes.json().catch(() => ({}));
+      if (!resetRes.ok || !resetData.ok) {
+        setAuthError(resetData.error || 'Could not update your password.');
+        return;
+      }
+      const loginRes = await fetch(RSS_CORE_API + '/customer-auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalizedEmail, password: newPassword, project_key: RSS_PROJECT_KEY }),
+      });
+      const loginData = await loginRes.json().catch(() => ({}));
+      if (!loginRes.ok || !loginData.ok || !loginData.user) {
+        setAuthError(loginData.error || 'Password changed. Please sign in.');
+        setAuthTab('login'); return;
+      }
+      setAuthSessionToken(loginData.token || null);
+      setWelcomePayload({ mode: 'login', email: loginData.user.email, displayName: loginData.user.name || normalizedEmail.split('@')[0], continueLevel: 1, sessionToken: loginData.token });
       setStep('welcome');
     } catch {
       setAuthError('Network error while resetting password.');
@@ -933,32 +943,32 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
     setVerifySubmitting(true);
     try {
-      const res = await fetch('/api/auth/verify-otp', {
+      const res = await fetch(RSS_CORE_API + '/customer-auth/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: email.trim().toLowerCase(),
           otp: otpCode,
-          displayName: displayName.trim(),
-          password,
+          project_key: RSS_PROJECT_KEY,
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok || !data.user) {
+      if (!res.ok || !data.ok || !data.verified) {
         setVerifyError(data.error || 'Verification failed. Please check your OTP and try again.');
         return;
       }
 
-      if (typeof data.token === 'string') {
-        setAuthSessionToken(data.token);
-      }
-      setWelcomePayload({
-        mode: 'register',
-        email: data.user.email,
-        displayName: data.user.displayName,
-        continueLevel: data.user.continueLevel,
-        sessionToken: data.token,
+      const loginRes = await fetch(RSS_CORE_API + '/customer-auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password, project_key: RSS_PROJECT_KEY }),
       });
+      const loginData = await loginRes.json().catch(() => ({}));
+      if (!loginRes.ok || !loginData.ok || !loginData.user) {
+        setVerifyError(loginData.error || 'Email verified. Please sign in to continue.');
+        setStep('auth'); setAuthTab('login'); return;
+      }
+      setAuthSessionToken(loginData.token || null);
+      setWelcomePayload({ mode: 'register', email: loginData.user.email, displayName: loginData.user.name || displayName.trim(), continueLevel: 1, sessionToken: loginData.token });
       setStep('welcome');
     } catch {
       setVerifyError('Network error while verifying OTP. Please try again.');
@@ -974,13 +984,14 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
     try {
       const normalizedEmail = email.trim().toLowerCase();
-      const res = await fetch('/api/auth/send-otp', {
+      const res = await fetch(RSS_CORE_API + '/customer-auth/send-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: normalizedEmail,
-          displayName: displayName.trim(),
+          display_name: displayName.trim(),
           password,
+          project_key: RSS_PROJECT_KEY,
         }),
       });
       const data = await res.json().catch(() => ({}));
