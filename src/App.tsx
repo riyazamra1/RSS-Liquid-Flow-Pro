@@ -194,6 +194,39 @@ export default function App() {
     };
   }, [settings.autoUpdate, showToast]);
 
+  // RSS-managed Android update polling: startup check above, then check on resume and every six hours.
+  useEffect(() => {
+    let disposed = false;
+    const pollNativeRelease = async () => {
+      try {
+        const update = await checkNativeUpdate();
+        if (disposed || !update?.available) return;
+        setPendingNativeUpdate(update);
+        setPendingVersion(update.versionName);
+        if (settings.autoUpdate) {
+          showToast(`Downloading RSS update ${update.versionName}…`);
+          await downloadNativeUpdate(update);
+        } else {
+          setUpdateModalOpen(true);
+        }
+      } catch (error) {
+        if (!disposed) {
+          showToast(error instanceof Error ? error.message : 'RSS update check failed.');
+        }
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void pollNativeRelease();
+    };
+    const interval = window.setInterval(() => void pollNativeRelease(), 6 * 60 * 60 * 1000);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      disposed = true;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [settings.autoUpdate, showToast]);
+
   useEffect(() => {
     const { userName } = initTelegramMiniApp();
     if (userName) {
