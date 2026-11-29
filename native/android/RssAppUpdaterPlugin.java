@@ -15,7 +15,6 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -27,39 +26,23 @@ import java.security.MessageDigest;
 
 @CapacitorPlugin(name = "RssAppUpdater")
 public class RssAppUpdaterPlugin extends Plugin {
-    private static final String RELEASE_API =
-        "https://api.github.com/repos/riyazamra1/RSS-Liquid-Flow-Pro/releases/tags/rss-liquid-flow-pro-latest";
+    // Fetch the fixed release asset directly. This avoids one unauthenticated
+    // GitHub REST API request per device startup and its shared-IP rate limit.
+    private static final String UPDATE_METADATA_URL =
+        "https://github.com/riyazamra1/RSS-Liquid-Flow-Pro/releases/download/rss-liquid-flow-pro-latest/update.json";
     private static final String PREFS = "rss_app_updater";
 
     @PluginMethod
     public void checkForUpdate(PluginCall call) {
         new Thread(() -> {
             try {
-                HttpURLConnection releaseConnection = (HttpURLConnection) new URL(RELEASE_API).openConnection();
-                releaseConnection.setConnectTimeout(12000);
-                releaseConnection.setReadTimeout(12000);
-                releaseConnection.setRequestProperty("Accept", "application/vnd.github+json");
-                releaseConnection.setRequestProperty("User-Agent", "RSS-Liquid-Flow-Pro-Android");
-                String releaseText = readStream(releaseConnection.getInputStream());
-                releaseConnection.disconnect();
-
-                JSONArray assets = new JSONObject(releaseText).getJSONArray("assets");
-                String metadataUrl = null;
-                for (int i = 0; i < assets.length(); i++) {
-                    JSONObject asset = assets.getJSONObject(i);
-                    if ("update.json".equals(asset.optString("name"))) {
-                        metadataUrl = asset.optString("browser_download_url");
-                        break;
-                    }
-                }
-                if (metadataUrl == null || metadataUrl.isEmpty()) {
-                    throw new IllegalStateException("Update metadata is not published yet");
-                }
-
-                HttpURLConnection metadataConnection = (HttpURLConnection) new URL(metadataUrl).openConnection();
+                HttpURLConnection metadataConnection =
+                    (HttpURLConnection) new URL(UPDATE_METADATA_URL).openConnection();
                 metadataConnection.setConnectTimeout(12000);
                 metadataConnection.setReadTimeout(12000);
+                metadataConnection.setInstanceFollowRedirects(true);
                 metadataConnection.setRequestProperty("Cache-Control", "no-cache");
+                metadataConnection.setRequestProperty("User-Agent", "RSS-Liquid-Flow-Pro-Android");
                 JSONObject metadata = new JSONObject(readStream(metadataConnection.getInputStream()));
                 metadataConnection.disconnect();
 
