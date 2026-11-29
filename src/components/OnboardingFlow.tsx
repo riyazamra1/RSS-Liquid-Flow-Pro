@@ -808,6 +808,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       if (typeof data.token === 'string') {
         setAuthSessionToken(data.token);
       }
+      const cloudProgress = await fetchCloudProgress(data.token);
       setWelcomePayload({
         mode: 'login',
         email: data.user.email,
