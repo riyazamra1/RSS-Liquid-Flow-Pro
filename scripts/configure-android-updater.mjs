@@ -42,7 +42,10 @@ fs.writeFileSync(activityPath, activity);
 const manifestPath = path.join(root, 'app/src/main/AndroidManifest.xml');
 let manifest = fs.readFileSync(manifestPath, 'utf8');
 if (!manifest.includes('android.permission.INTERNET')) {
-  manifest = manifest.replace('<application', '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <application');
+  manifest = manifest.replace('<application', '<uses-permission android:name="android.permission.INTERNET" />\n    <application');
+}
+if (!manifest.includes('android.permission.REQUEST_INSTALL_PACKAGES')) {
+  manifest = manifest.replace('<application', '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <application');
 }
 const admobAppId = (process.env.VITE_GOOGLE_ADMOB_APP_ID || 'ca-app-pub-3940256099942544~3347511713').trim();
 if (!/^ca-app-pub-\d{10,20}~\d{6,20}$/.test(admobAppId)) {
