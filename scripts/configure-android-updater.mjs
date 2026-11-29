@@ -7,9 +7,9 @@ if (config.appId !== 'com.riyaz.rssliquidflowpro') {
 }
 
 const root = path.resolve('android');
-const gradlePath = path.join(root, 'app/build.gradle');
+const appRoot = path.join(root, 'app');
+const gradlePath = path.join(appRoot, 'build.gradle');
 let gradle = fs.readFileSync(gradlePath, 'utf8');
-
 if (!gradle.includes('rssBuildVersionCode')) {
   gradle = gradle.replace(
     /android\s*\{/,
@@ -18,7 +18,6 @@ if (!gradle.includes('rssBuildVersionCode')) {
   gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode rssBuildVersionCode');
   gradle = gradle.replace(/versionName\s+"[^"]+"/, 'versionName "1.0.$' + '{rssBuildVersionCode}"');
 }
-
 if (!gradle.includes('rssPersistentReleaseSigning')) {
   const signing = [
     '    signingConfigs {',
@@ -45,23 +44,24 @@ if (!gradle.includes('rssPersistentReleaseSigning')) {
   const insertAt = releaseIndex + 'release {'.length;
   gradle = gradle.slice(0, insertAt) + '\n            signingConfig signingConfigs.release' + gradle.slice(insertAt);
 }
-
 fs.writeFileSync(gradlePath, gradle);
 
-const manifestPath = path.join(root, 'app/src/main/AndroidManifest.xml');
+const manifestPath = path.join(appRoot, 'src/main/AndroidManifest.xml');
 let manifest = fs.readFileSync(manifestPath, 'utf8');
-if (!manifest.includes('android.permission.INTERNET')) {
-  manifest = manifest.replace('<application', '<uses-permission android:name="android.permission.INTERNET" />\n    <application');
+function ensurePermission(name) {
+  const tag = '<uses-permission android:name="' + name + '" />';
+  if (!manifest.includes('android:name="' + name + '"')) {
+    manifest = manifest.replace('<application', tag + '\n    <application');
+  }
 }
+ensurePermission('android.permission.INTERNET');
+ensurePermission('android.permission.REQUEST_INSTALL_PACKAGES');
 
-// Google Play policy: never request REQUEST_INSTALL_PACKAGES or self-install APKs.
-manifest = manifest
-  .replace(/\s*<uses-permission[^>]*android:name="android\.permission\.REQUEST_INSTALL_PACKAGES"[^>]*\/>/g, '')
-  .replace(/\s*<provider[^>]*android:name="androidx\.core\.content\.FileProvider"[\s\S]*?<\/provider>/g, '');
-
-const admobAppId = (process.env.VITE_GOOGLE_ADMOB_APP_ID || 'ca-app-pub-3940256099942544~3347511713').trim();
+const appId = (process.env.VITE_GOOGLE_ADMOB_APP_ID || '').trim();
+const isMainRelease = process.env.GITHUB_REF === 'refs/heads/main';
+const admobAppId = appId || (isMainRelease ? '' : 'ca-app-pub-3940256099942544~3347511713');
 if (!/^ca-app-pub-\d{10,20}~\d{6,20}$/.test(admobAppId)) {
-  throw new Error('VITE_GOOGLE_ADMOB_APP_ID is not a valid AdMob application ID');
+  throw new Error('A valid production VITE_GOOGLE_ADMOB_APP_ID secret is required for main releases.');
 }
 const admobMeta = '        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="' + admobAppId + '" />\n';
 if (!manifest.includes('com.google.android.gms.ads.APPLICATION_ID')) {
@@ -69,6 +69,47 @@ if (!manifest.includes('com.google.android.gms.ads.APPLICATION_ID')) {
 } else {
   manifest = manifest.replace(/<meta-data[^>]*android:name="com\.google\.android\.gms\.ads\.APPLICATION_ID"[^>]*\/>/, admobMeta.trim());
 }
+
+const providerAuthority = config.appId + '.rssupdater.fileprovider';
+if (!manifest.includes(providerAuthority)) {
+  manifest = manifest.replace('</application>', [
+    '        <provider android:name="androidx.core.content.FileProvider"',
+    '            android:authorities="' + providerAuthority + '"',
+    '            android:exported="false" android:grantUriPermissions="true">',
+    '            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/rss_update_file_paths" />',
+    '        </provider>',
+    '    </application>',
+  ].join('\n'));
+}
 fs.writeFileSync(manifestPath, manifest);
 
-console.log('Configured Google Play in-app updates, AdMob application ID, version and persistent release signing. No external APK installer permission is included.');
+const javaPackageDir = path.join(appRoot, 'src/main/java/com/riyaz/rssliquidflowpro');
+fs.mkdirSync(javaPackageDir, { recursive: true });
+fs.copyFileSync('native/android/RssApkUpdaterPlugin.java', path.join(javaPackageDir, 'RssApkUpdaterPlugin.java'));
+const xmlDir = path.join(appRoot, 'src/main/res/xml');
+fs.mkdirSync(xmlDir, { recursive: true });
+fs.copyFileSync('native/android/res/xml/rss_update_file_paths.xml', path.join(xmlDir, 'rss_update_file_paths.xml'));
+
+function findMainActivity(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      const found = findMainActivity(full);
+      if (found) return found;
+    } else if (entry.name === 'MainActivity.java' || entry.name === 'MainActivity.kt') {
+      return full;
+    }
+  }
+  return null;
+}
+const mainActivity = findMainActivity(path.join(appRoot, 'src/main/java'));
+if (!mainActivity || !mainActivity.endsWith('.java')) {
+  throw new Error('Expected generated Java MainActivity.java for RSS native updater registration');
+}
+let activity = fs.readFileSync(mainActivity, 'utf8');
+if (!activity.includes('RssApkUpdaterPlugin.class')) {
+  activity = activity.replace(/(package [^;]+;\s*)/, '$1\nimport android.os.Bundle;\nimport com.riyaz.rssliquidflowpro.RssApkUpdaterPlugin;\n');
+  activity = activity.replace(/public class MainActivity extends BridgeActivity\s*\{/, 'public class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(RssApkUpdaterPlugin.class);\n        super.onCreate(savedInstanceState);\n    }');
+  fs.writeFileSync(mainActivity, activity);
+}
+console.log('Configured RSS background APK updater, checksum-verified FileProvider installer, AdMob App ID and persistent release signing.');
