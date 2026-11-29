@@ -199,8 +199,9 @@ export default function App() {
         }
       } catch (error) {
         if (!disposed) {
-          showToast(error instanceof Error ? error.message : 'RSS update check failed.');
-          if (pendingNativeUpdate) setUpdateModalOpen(true);
+          const message = error instanceof Error ? error.message : 'RSS update check failed.';
+          showToast(message);
+          if (message.includes('Allow RSS Liquid Flow Pro')) setUpdateModalOpen(true);
         }
       }
     };
