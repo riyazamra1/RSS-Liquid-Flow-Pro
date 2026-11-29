@@ -207,7 +207,7 @@ jobs:
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             gh release edit "$TAG" --title "RSS Liquid Flow Pro — Latest Android Release" --notes "Signed APK with RSS-managed background update checks, SHA-256 verification and Android installer confirmation." --latest --repo "$REPO"
           else
-            gh release create "$TAG" --title "RSS Liquid Flow Pro — Latest Android Release" --notes "Signed APK for device testing and signed Android App Bundle (AAB) for Google Play Console. Android app updates are delivered through Google Play In-App Updates." --latest --target "$GITHUB_SHA" --repo "$REPO"
+            gh release create "$TAG" --title "RSS Liquid Flow Pro — Latest Android Release" --notes "Signed APK with RSS-managed background update checks, SHA-256 verification and Android installer confirmation." --latest --target "$GITHUB_SHA" --repo "$REPO"
           fi
           gh release delete-asset "$TAG" update.json --yes --repo "$REPO" || true
           gh release upload "$TAG" "$APK" update.json --clobber --repo "$REPO"
