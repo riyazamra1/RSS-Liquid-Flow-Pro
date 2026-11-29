@@ -45,14 +45,14 @@ if (!manifest.includes('android.permission.INTERNET')) {
   manifest = manifest.replace('<application', '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <application');
 }
 const admobAppId = (process.env.VITE_GOOGLE_ADMOB_APP_ID || 'ca-app-pub-3940256099942544~3347511713').trim();
-if (!/^ca-app-pub-\\d{10,20}~\\d{6,20}$/.test(admobAppId)) {
+if (!/^ca-app-pub-\d{10,20}~\d{6,20}$/.test(admobAppId)) {
   throw new Error('VITE_GOOGLE_ADMOB_APP_ID is not a valid AdMob application ID');
 }
 const admobMeta = `        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${admobAppId}" />\n`;
 if (!manifest.includes('com.google.android.gms.ads.APPLICATION_ID')) {
   manifest = manifest.replace('</application>', admobMeta + '    </application>');
 } else {
-  manifest = manifest.replace(/<meta-data[^>]*android:name="com\\.google\\.android\\.gms\\.ads\\.APPLICATION_ID"[^>]*\\/>/, admobMeta.trim());
+  manifest = manifest.replace(/<meta-data[^>]*android:name="com\.google\.android\.gms\.ads\.APPLICATION_ID"[^>]*\/>/, admobMeta.trim());
 }
 
 if (!manifest.includes('.fileprovider')) {
