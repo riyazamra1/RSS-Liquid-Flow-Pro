@@ -78,7 +78,7 @@ export async function downloadNativeUpdate(update: AvailableUpdate): Promise<voi
     try {
       await AppUpdate.startFlexibleUpdate();
     } catch (error) {
-      await listener.remove();
+      await listener?.remove();
       throw error;
     }
     return;
