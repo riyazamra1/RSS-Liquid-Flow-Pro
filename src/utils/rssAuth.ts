@@ -7,32 +7,29 @@ export interface RssPlayerSession {
   user: { id: string; email: string; name: string; email_verified?: boolean };
 }
 
-const SESSION_KEY = 'rss-liquid-flow-player-session';
 const GUEST_KEY = 'rss-liquid-flow-guest-mode';
+let inMemoryPlayerSession: RssPlayerSession | null = null;
 
 export function readPlayerSession(): RssPlayerSession | null {
-  try {
-    const raw = localStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    const session = JSON.parse(raw) as RssPlayerSession;
-    if (!session.token || !Number.isFinite(session.expires_at) || session.expires_at <= Date.now()) {
-      localStorage.removeItem(SESSION_KEY);
-      return null;
-    }
-    return session;
-  } catch {
-    localStorage.removeItem(SESSION_KEY);
+  if (!inMemoryPlayerSession) return null;
+  if (
+    !inMemoryPlayerSession.token ||
+    !Number.isFinite(inMemoryPlayerSession.expires_at) ||
+    inMemoryPlayerSession.expires_at <= Date.now()
+  ) {
+    inMemoryPlayerSession = null;
     return null;
   }
+  return inMemoryPlayerSession;
 }
 
 export function savePlayerSession(session: RssPlayerSession): void {
-  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  inMemoryPlayerSession = session;
   localStorage.removeItem(GUEST_KEY);
 }
 
 export function clearPlayerSession(): void {
-  localStorage.removeItem(SESSION_KEY);
+  inMemoryPlayerSession = null;
 }
 
 export function isGuestMode(): boolean {

@@ -28,6 +28,7 @@ import {
   Users,
 } from 'lucide-react';
 import { VictoryConfetti } from './VictoryConfetti';
+import { getCurrentAppVersion } from '../utils/updater';
 
 export interface OnboardingAuthResult {
   mode: 'register' | 'login';
@@ -637,15 +638,21 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     }
     const start = Date.now();
     const duration = 2000;
+    let advanceTimer: number | undefined;
     const interval = window.setInterval(() => {
       const pct = Math.min(100, Math.round(((Date.now() - start) / duration) * 100));
       setSplashProgress(pct);
       if (pct >= 100) {
         window.clearInterval(interval);
-        window.setTimeout(() => setStep('features'), 240);
+        advanceTimer = window.setTimeout(() => setStep('features'), 240);
       }
     }, 45);
-    return () => window.clearInterval(interval);
+    return () => {
+      window.clearInterval(interval);
+      if (advanceTimer !== undefined) {
+        window.clearTimeout(advanceTimer);
+      }
+    };
   }, [step, reduceMotion]);
 
   // Step 2: Full-screen feature slide navigation helpers
@@ -941,10 +948,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
    * STEP 1: SPLASH SCREEN WITH GAME LOGO
    * ========================================================================= */
   if (step === 'splash') {
+    const appVersion = getCurrentAppVersion();
     return (
       <main
         onClick={() => setStep('features')}
-        className="fixed inset-0 z-50 flex flex-col items-center justify-center px-6 bg-gradient-to-b from-[#081524] via-[#0E2842] to-[#091A2B] text-white cursor-pointer select-none overflow-hidden"
+        className="fixed inset-0 z-50 flex flex-col items-center justify-center px-6 pb-24 bg-gradient-to-b from-[#081524] via-[#0E2842] to-[#091A2B] text-white cursor-pointer select-none overflow-hidden"
       >
         <div
           aria-hidden="true"
@@ -961,25 +969,18 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
           className="relative flex flex-col items-center text-center max-w-sm"
         >
-          <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-[28px] bg-white/95 border-2 border-[#FFE680]/80 p-3.5 shadow-[0_20px_50px_-10px_rgba(43,212,197,0.38)] flex items-center justify-center">
-            <img
-              src="/logo.png"
-              alt="RSS Liquid Flow Logo"
-              className="w-full h-full object-contain drop-shadow-sm"
-            />
-          </div>
+          <h1 className="sr-only">RSS Liquid Flow</h1>
+          <img
+            src="./logo.png"
+            alt="RSS Liquid Flow"
+            className="w-44 h-44 sm:w-52 sm:h-52 object-contain drop-shadow-[0_22px_48px_rgba(43,212,197,0.34)]"
+          />
 
-          <p className="mt-6 text-xs font-bold tracking-[0.22em] text-[#5EEAD4]">
-            RAZEEN SMART SOLUTION
-          </p>
-          <h1 className="mt-2 font-display text-3xl sm:text-4xl font-bold text-white tracking-tight">
-            RSS Liquid Flow
-          </h1>
-          <p className="mt-1.5 text-sm text-[#A9CBE0]">
+          <p className="mt-3 text-sm font-medium text-[#A9CBE0]">
             Crystal Glass Liquid Sorting Adventure
           </p>
 
-          <div className="mt-8 w-56">
+          <div className="mt-7 w-56">
             <div className="w-full h-2 rounded-full bg-white/15 overflow-hidden">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-[#2BD4C5] via-[#38BDF8] to-[#F5BC38] transition-all duration-100"
@@ -991,6 +992,18 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             </p>
           </div>
         </motion.div>
+
+        <footer className="absolute bottom-8 inset-x-0 px-6 flex flex-col items-center gap-1 text-center">
+          <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-[#8AB4CE]">
+            Crafted by
+          </p>
+          <p className="text-xs sm:text-sm font-bold uppercase tracking-[0.22em] text-[#5EEAD4]">
+            Razeen Smart Solution
+          </p>
+          <p className="mt-0.5 text-xs font-medium text-[#A9CBE0] tabular-nums">
+            Version {appVersion} · rssapps.net/games/liquid_flow
+          </p>
+        </footer>
       </main>
     );
   }
@@ -1117,7 +1130,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
               <img
-                src="/logo.png"
+                src="./logo.png"
                 alt="RSS Liquid Flow"
                 className="w-9 h-9 object-contain drop-shadow-sm"
               />
@@ -1279,7 +1292,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         >
           <div className="text-center">
             <img
-              src="/logo.png"
+              src="./logo.png"
               alt="RSS Liquid Flow"
               className="w-16 h-16 object-contain mx-auto mb-3 drop-shadow-sm"
             />
@@ -1495,7 +1508,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             <div className="relative w-20 h-20 mx-auto">
               <div className="w-20 h-20 rounded-2xl bg-white border-2 border-[#FFE680] p-2 shadow-md flex items-center justify-center">
                 <img
-                  src="/logo.png"
+                  src="./logo.png"
                   alt="RSS Liquid Flow"
                   className="w-full h-full object-contain"
                 />

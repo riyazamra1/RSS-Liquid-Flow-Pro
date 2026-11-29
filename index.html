@@ -6,21 +6,55 @@
     <title>RSS LIQUID FLOW</title>
     <meta name="description" content="Crystal glass liquid sorting puzzle game with a winding progression map, daily login streaks, and friend life sharing." />
     <meta name="theme-color" content="#090b2b" />
-    <script>document.documentElement.dataset.rssSplashStartedAt = String(Date.now());</script>
+    <script>
+      if (window.location.pathname === '/games/liquid_flow') {
+        window.history.replaceState(
+          null,
+          '',
+          '/games/liquid_flow/' + window.location.search + window.location.hash
+        );
+      }
+      document.documentElement.dataset.rssSplashStartedAt = String(Date.now());
+      window.__dismissRssBootSplash = function (immediate) {
+        var el = document.getElementById('rss-boot-splash');
+        if (!el || el.dataset.dismissing === '1') return;
+        el.dataset.dismissing = '1';
+        if (immediate) {
+          el.remove();
+          return;
+        }
+        el.classList.add('rss-boot-splash-hidden');
+        window.setTimeout(function () {
+          if (el.parentNode) el.remove();
+        }, 300);
+      };
+      window.setTimeout(function () {
+        if (typeof window.__dismissRssBootSplash === 'function') {
+          window.__dismissRssBootSplash(false);
+        }
+      }, 4500);
+    </script>
     <style>
-      html, body { min-height: 100%; margin: 0; background: #090b2b; }
-      #rss-boot-splash { position: fixed; inset: 0; z-index: 2147483647; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; background: #090b2b; color: #fff; font: 700 20px system-ui, sans-serif; letter-spacing: .08em; }
-      #rss-boot-splash img { width: 176px; height: 176px; object-fit: contain; background: transparent; border: 0; border-radius: 0; padding: 0; box-sizing: border-box; }
+      html, body { min-height: 100%; margin: 0; background: #081524; }
+      #rss-boot-splash { position: fixed; inset: 0; z-index: 2147483647; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; background: linear-gradient(180deg, #081524 0%, #0E2842 52%, #091A2B 100%); color: #fff; font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif; opacity: 1; visibility: visible; transition: opacity 260ms ease, visibility 260ms ease; }
+      #rss-boot-splash.rss-boot-splash-hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+      #rss-boot-splash img { width: 196px; height: 196px; object-fit: contain; background: transparent; border: 0; border-radius: 0; padding: 0; box-sizing: border-box; filter: drop-shadow(0 18px 42px rgba(43, 212, 197, 0.28)); }
+      #rss-boot-splash .rss-boot-footer { position: absolute; left: 0; right: 0; bottom: max(32px, env(safe-area-inset-bottom, 32px)); display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+      #rss-boot-splash .rss-boot-brand { font-size: 12px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; color: #5EEAD4; }
+      #rss-boot-splash .rss-boot-meta { font-size: 12px; font-weight: 500; letter-spacing: .04em; color: #A9CBE0; font-variant-numeric: tabular-nums; }
     </style>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Liquid Flow" />
-    <link rel="icon" type="image/png" href="/favicon.png" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="canonical" href="https://rssapps.net/games/liquid_flow" />
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="preload" as="image" href="./logo.png" fetchpriority="high" />
     <meta property="og:title" content="RSS LIQUID FLOW" />
     <meta property="og:description" content="Play RSS LIQUID FLOW — sort vibrant liquids across crystal jars, race friends on the map, and claim daily streak rewards." />
     <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://rssapps.net/games/liquid_flow" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -29,12 +63,15 @@
       rel="stylesheet"
     />
     <!-- Telegram Mini App SDK (activates automatically when opened inside Telegram) -->
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="https://telegram.org/js/telegram-web-app.js" async></script>
   </head>
   <body class="antialiased">
     <div id="rss-boot-splash" role="status" aria-label="Loading RSS Liquid Flow">
-      <img src="/logo.png" alt="RSS Liquid Flow" />
-      <span>RSS LIQUID FLOW</span>
+      <img src="./logo.png" alt="RSS Liquid Flow" width="196" height="196" fetchpriority="high" decoding="async" />
+      <div class="rss-boot-footer">
+        <span class="rss-boot-brand">Razeen Smart Solution</span>
+        <span class="rss-boot-meta">Version 2.5.4 · rssapps.net/games/liquid_flow</span>
+      </div>
     </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>

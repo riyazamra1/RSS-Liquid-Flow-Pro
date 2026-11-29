@@ -1,20 +1,21 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
+  Clock,
   Coins,
-  Flame,
   Gift,
   Heart,
   Settings,
   User,
 } from 'lucide-react';
+import { AdBannerSlot } from './components/AdBannerSlot';
 import { AnimatedDashboardBackdrop } from './components/AnimatedDashboardBackdrop';
-import { AuthModal } from './components/AuthModal';
 import { BottomNavBar } from './components/BottomNavBar';
 import { DailyRewardModal } from './components/DailyRewardModal';
 import { DashboardScreen } from './components/DashboardScreen';
 import { LevelDetailsModal } from './components/LevelDetailsModal';
 import { LivesModal } from './components/LivesModal';
+import { MasteryCelebrationModal } from './components/MasteryCelebrationModal';
 import { MasteryShowcaseModal } from './components/MasteryShowcaseModal';
 import {
   OnboardingAuthResult,
@@ -31,6 +32,7 @@ import {
   SettingsModal,
 } from './components/SecondaryScreens';
 import { SpinWheelModal } from './components/SpinWheelModal';
+import { StreakFlameIcon } from './components/StreakFlameIcon';
 import { UpdateConfirmModal } from './components/UpdateConfirmModal';
 import {
   AppScreen,
@@ -60,11 +62,11 @@ import {
   getDailySpinStatus,
   getMaxUnlockedLevel,
   getOffsetDateKey,
-  loadProgress,
   loadSettings,
   MAX_FRIEND_LIVES_PER_DAY,
   MAX_STANDARD_LIVES,
   recomputeLives,
+  recordAdWatchedForLife,
   recordSocialShare,
   saveProgress,
   saveSettings,
@@ -72,18 +74,41 @@ import {
 } from './utils/storage';
 import { applyThemeToDocument } from './utils/themes';
 import { applyAppUpdate, checkForAppUpdates } from './utils/updater';
+import {
+  getMasteryLevelNumber,
+  getMasteryMilestone,
+  MasteryMilestone,
+} from './utils/masteryLevels';
+import {
+  loadReconciledProgress,
+  subscribeToRealtimeProgressSync,
+  syncProgressToLocalStorage,
+} from './utils/progressSync';
+import {
+  initAdNetworks,
+  maybeShowInterstitialAd,
+  recordLevelCompletionForInterstitial,
+  updateAdSoundSetting,
+} from './utils/adManager';
 
 export default function App() {
-  const [progress, setProgress] = useState<PlayerProgress>(() => loadProgress());
+  const [progress, setProgress] = useState<PlayerProgress>(() => loadReconciledProgress());
+  const latestProgressRef = useRef<PlayerProgress>(progress);
+  latestProgressRef.current = progress;
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
   const [screen, setScreen] = useState<AppScreen>('home');
-  const [activePlayLevel, setActivePlayLevel] = useState<number>(() => loadProgress().currentLevel);
+  const [activePlayLevel, setActivePlayLevel] = useState<number>(() => progress.currentLevel);
   const [activeIsDaily, setActiveIsDaily] = useState(false);
   const [visibleMapLimit, setVisibleMapLimit] = useState<number>(() =>
-    Math.max(140, Math.ceil((getMaxUnlockedLevel(loadProgress()) + 40) / 20) * 20)
+    Math.max(140, Math.ceil((getMaxUnlockedLevel(progress) + 40) / 20) * 20)
   );
   const [selectedDetailLevel, setSelectedDetailLevel] = useState<number | null>(null);
   const [masteryShowcaseLevel, setMasteryShowcaseLevel] = useState<number | null>(null);
+  const [masteryCelebration, setMasteryCelebration] = useState<{
+    milestone: MasteryMilestone;
+    isPreview: boolean;
+  } | null>(null);
+  const masteryDelayTimerRef = useRef<number | null>(null);
   const [dailyModalOpen, setDailyModalOpen] = useState(false);
   const [wheelModalOpen, setWheelModalOpen] = useState(false);
   const [justClaimedTier, setJustClaimedTier] = useState<CalculatedDailyReward | null>(null);
@@ -98,10 +123,10 @@ export default function App() {
     if (typeof window === 'undefined') return null;
     return localStorage.getItem('rss-liquid-flow-auth');
   });
-  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const [pendingVersion, setPendingVersion] = useState('2.5.4');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [lifeClockNow, setLifeClockNow] = useState(() => Date.now());
 
   const todayKey = formatDateKey();
 
@@ -112,6 +137,16 @@ export default function App() {
   useEffect(() => {
     applyThemeToDocument(settings.theme);
   }, [settings.theme]);
+
+  // Initialize configured ad networks (Google AdSense / H5 Games Ads, Adsgram, Monetag)
+  useEffect(() => {
+    initAdNetworks({ soundEnabled: settings.sfx });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    updateAdSoundSetting(settings.sfx);
+  }, [settings.sfx]);
 
   // Startup background check for seamless OTA updates (no reinstall needed)
   useEffect(() => {
@@ -152,8 +187,74 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [toastMessage]);
 
+  useEffect(() => {
+    return () => {
+      if (masteryDelayTimerRef.current !== null) {
+        window.clearTimeout(masteryDelayTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Real-time localStorage & cross-tab progress synchronization
+  useEffect(() => {
+    return subscribeToRealtimeProgressSync({
+      getLatestProgress: () => latestProgressRef.current,
+      onExternalProgress: (merged) => {
+        latestProgressRef.current = merged;
+        setProgress(merged);
+        setVisibleMapLimit((prevLimit) =>
+          Math.max(prevLimit, Math.ceil((getMaxUnlockedLevel(merged) + 40) / 20) * 20)
+        );
+        setActivePlayLevel((prevLevel) =>
+          screen === 'play' ? prevLevel : Math.max(prevLevel, merged.currentLevel)
+        );
+      },
+    });
+  }, [screen]);
+
   const maxUnlocked = getMaxUnlockedLevel(progress);
-  const lifeInfo = recomputeLives(progress.lifeState);
+  const lifeInfo = recomputeLives(progress.lifeState, todayKey);
+  const needsHeaderLifeCountdown =
+    lifeInfo.count < MAX_STANDARD_LIVES && lifeInfo.nextRefillAt > 0;
+  const headerLifeRemainingMs = needsHeaderLifeCountdown
+    ? Math.max(0, lifeInfo.nextRefillAt - lifeClockNow)
+    : 0;
+  const headerLifeTimerText = (() => {
+    const totalSec = Math.max(0, Math.ceil(headerLifeRemainingMs / 1000));
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  })();
+
+  useEffect(() => {
+    if (!needsHeaderLifeCountdown) return;
+    setLifeClockNow(Date.now());
+    const id = window.setInterval(() => {
+      const nowMs = Date.now();
+      setLifeClockNow(nowMs);
+      const currentSnap = latestProgressRef.current;
+      const recomputed = recomputeLives(currentSnap.lifeState, todayKey);
+      if (
+        recomputed.count !== currentSnap.lifeState.count ||
+        recomputed.dailyRefillsUsed !== (currentSnap.lifeState.dailyRefillsUsed ?? 0)
+      ) {
+        const updated: PlayerProgress = {
+          ...currentSnap,
+          lifeState: {
+            count: recomputed.count,
+            lastRefillAt: recomputed.lastRefillAt,
+            dailyRefillDate: recomputed.dailyRefillDate,
+            dailyRefillsUsed: recomputed.dailyRefillsUsed,
+            adWatchProgress: recomputed.adWatchProgress,
+          },
+        };
+        latestProgressRef.current = updated;
+        setProgress(updated);
+        saveProgress(updated);
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [needsHeaderLifeCountdown, todayKey]);
   const dailyLoginStatus = getDailyLoginStatus(progress, todayKey);
   const yesterdayKey = getOffsetDateKey(todayKey, -1);
   const consecutiveLoginDays =
@@ -212,6 +313,10 @@ export default function App() {
   const handleOnboardingComplete = useCallback(
     (result: OnboardingAuthResult) => {
       const normalizedEmail = result.email.trim().toLowerCase();
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('rss-liquid-flow-auth', normalizedEmail);
+        localStorage.setItem('rss-liquid-flow-onboarding-done', '1');
+      }
 
       if (result.mode === 'register') {
         // Brand-new registered user always starts fresh at Level 1
@@ -222,8 +327,9 @@ export default function App() {
           bestLevel: 1,
           levelsCleared: 0,
         };
-        saveProgress(freshProgress);
+        syncProgressToLocalStorage(freshProgress, { reason: 'account_register' });
         saveAccountProgressBackup(normalizedEmail, freshProgress);
+        latestProgressRef.current = freshProgress;
         setProgress(freshProgress);
         setActivePlayLevel(1);
         setVisibleMapLimit(140);
@@ -253,8 +359,9 @@ export default function App() {
           completedLevels,
           levelStars,
         };
-        saveProgress(restored);
+        syncProgressToLocalStorage(restored, { reason: 'account_login' });
         saveAccountProgressBackup(normalizedEmail, restored);
+        latestProgressRef.current = restored;
         setProgress(restored);
         setActivePlayLevel(targetLevel);
         setVisibleMapLimit(Math.max(140, Math.ceil((targetLevel + 40) / 20) * 20));
@@ -288,7 +395,6 @@ export default function App() {
     setAuthSessionToken(null);
     setSignedInEmail(null);
     setSettingsOpen(false);
-    setAuthModalOpen(false);
     setOnboardingInitialStep('auth');
     setShowOnboarding(true);
     soundFx.tap(settings.sfx);
@@ -296,55 +402,10 @@ export default function App() {
 
   const handleReplayIntro = useCallback(() => {
     setSettingsOpen(false);
-    setAuthModalOpen(false);
     setOnboardingInitialStep('splash');
     setShowOnboarding(true);
     soundFx.tap(settings.sfx);
   }, [settings.sfx]);
-
-  const handleAuthLoginOrRegister = (identifier: string) => {
-    const isTargetUser =
-      identifier.toLowerCase().includes('riyazzamra') ||
-      identifier.toLowerCase() === 'riyazzamra@gmail.com';
-
-    setProgress((prev) => {
-      let targetLevel = prev.currentLevel;
-      let completedLevels = { ...prev.completedLevels };
-      let levelStars = { ...prev.levelStars };
-      let levelsCleared = prev.levelsCleared;
-
-      if (isTargetUser && targetLevel < 41) {
-        targetLevel = 41;
-        levelsCleared = Math.max(levelsCleared, 40);
-        for (let i = 1; i <= 40; i++) {
-          completedLevels[String(i)] = true;
-          levelStars[String(i)] = Math.max(Number(levelStars[String(i)]) || 0, 3);
-        }
-      }
-
-      const updated: PlayerProgress = {
-        ...prev,
-        playerName: identifier,
-        currentLevel: targetLevel,
-        bestLevel: Math.max(prev.bestLevel, targetLevel),
-        levelsCleared,
-        completedLevels,
-        levelStars,
-      };
-      saveProgress(updated);
-      return updated;
-    });
-
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('rss-liquid-flow-auth', identifier);
-      localStorage.setItem('rss-liquid-flow-onboarding-done', '1');
-    }
-    showToast(
-      isTargetUser
-        ? `Welcome back! Account synced at Level 41.`
-        : `Signed in as ${identifier}.`
-    );
-  };
 
   const handleClaimDailyReward = useCallback(() => {
     const result = applyDailyLoginClaim(progress, todayKey);
@@ -472,6 +533,8 @@ export default function App() {
       isDaily: boolean;
       dailyDate?: string;
       moves: number;
+      remainingMoves?: number;
+      remainingTimeSec?: number;
       stars: number;
       scoreEarned: number;
       coinsEarned: number;
@@ -479,101 +542,150 @@ export default function App() {
       timeTakenSec?: number;
       isPerfect?: boolean;
     }) => {
-      setProgress((prev) => {
-        const nextCompleted = { ...prev.completedLevels };
-        const nextStars = { ...prev.levelStars };
-        const nextScores = { ...prev.levelScores };
-        const nextBestTimes = { ...(prev.levelBestTimes ?? {}) };
-        const nextBestMoves = { ...(prev.levelBestMoves ?? {}) };
-        const nextPerfect = { ...prev.perfectLevels };
-        const nextDailyClears = { ...prev.dailyClears };
+      const prev = latestProgressRef.current;
+      const nextCompleted = { ...prev.completedLevels };
+      const nextStars = { ...prev.levelStars };
+      const nextScores = { ...prev.levelScores };
+      const nextBestTimes = { ...(prev.levelBestTimes ?? {}) };
+      const nextBestMoves = { ...(prev.levelBestMoves ?? {}) };
+      const nextPerfect = { ...prev.perfectLevels };
+      const nextDailyClears = { ...prev.dailyClears };
 
-        let levelsCleared = prev.levelsCleared;
-        let currentLevel = prev.currentLevel;
-        let bestLevel = prev.bestLevel;
-        let dailyChallengeStreak = prev.dailyChallengeStreak;
+      // Calculate score bonus from remaining moves and remaining time, converted to a 5-digit score increment (10000–99999)
+      const safeRemainingMoves = Math.max(0, Math.floor(payload.remainingMoves ?? 0));
+      const safeRemainingTimeSec = Math.max(0, Math.floor(payload.remainingTimeSec ?? 0));
+      const hasRemainingInputs =
+        payload.remainingMoves !== undefined || payload.remainingTimeSec !== undefined;
+      const baseCompletionScore = 10000;
+      const remainingTimeBonus = safeRemainingTimeSec * 150;
+      const remainingMovesBonus = safeRemainingMoves * 450;
+      const bonusScoreTotal = remainingTimeBonus + remainingMovesBonus;
+      const rawScoreIncrement = hasRemainingInputs
+        ? baseCompletionScore + bonusScoreTotal
+        : Math.floor(Number(payload.scoreEarned) || baseCompletionScore);
+      const fiveDigitScoreIncrement = Math.min(99999, Math.max(10000, rawScoreIncrement));
+      const earnedStars = hasRemainingInputs
+        ? 1 + (safeRemainingTimeSec > 0 ? 1 : 0) + (safeRemainingMoves > 0 ? 1 : 0)
+        : payload.stars;
 
-        if (payload.isDaily && payload.dailyDate) {
-          if (!nextDailyClears[payload.dailyDate]) {
-            nextDailyClears[payload.dailyDate] = true;
-            dailyChallengeStreak += 1;
-          }
-        } else {
-          const key = String(payload.levelId);
-          const firstClear = !nextCompleted[key];
-          nextCompleted[key] = true;
-          if (firstClear) levelsCleared += 1;
-          nextStars[key] = Math.max(Number(nextStars[key]) || 0, payload.stars);
-          nextScores[key] = Math.max(Number(nextScores[key]) || 0, payload.scoreEarned);
-          if (payload.timeTakenSec && payload.timeTakenSec > 0) {
-            const prevBest = Number(nextBestTimes[key]) || 0;
-            nextBestTimes[key] =
-              prevBest > 0 ? Math.min(prevBest, payload.timeTakenSec) : payload.timeTakenSec;
-          }
-          if (payload.moves && payload.moves > 0) {
-            const prevBestMoves = Number(nextBestMoves[key]) || 0;
-            nextBestMoves[key] =
-              prevBestMoves > 0 ? Math.min(prevBestMoves, payload.moves) : payload.moves;
-          }
-          if (payload.isPerfect) {
-            nextPerfect[key] = true;
-          }
-          const unlockedNext = payload.levelId + 1;
-          bestLevel = Math.max(bestLevel, unlockedNext);
-          if (payload.levelId >= currentLevel) {
-            currentLevel = unlockedNext;
-          }
+      let levelsCleared = prev.levelsCleared;
+      let currentLevel = prev.currentLevel;
+      let bestLevel = prev.bestLevel;
+      let dailyChallengeStreak = prev.dailyChallengeStreak;
+
+      if (payload.isDaily && payload.dailyDate) {
+        if (!nextDailyClears[payload.dailyDate]) {
+          nextDailyClears[payload.dailyDate] = true;
+          dailyChallengeStreak += 1;
         }
-
-        const nextAchievements = { ...prev.achievements };
-        ACHIEVEMENTS.forEach((a) => {
-          if (levelsCleared >= a.target) nextAchievements[a.id] = true;
-        });
-
-        const nextCollections = { ...prev.collections };
-        GARDEN_PLANTS.forEach((p) => {
-          if (levelsCleared >= p.unlockAt) nextCollections[p.id] = true;
-        });
-
-        const newScore = prev.score + payload.scoreEarned;
-        const nextDailyMissions = applyDailyMissionDelta(
-          prev,
-          { levelsSolved: 1, coinsEarned: payload.coinsEarned },
-          todayKey
-        );
-
-        const updated: PlayerProgress = {
-          ...prev,
-          currentLevel,
-          bestLevel,
-          levelsCleared,
-          completedLevels: nextCompleted,
-          levelStars: nextStars,
-          levelScores: nextScores,
-          levelBestTimes: nextBestTimes,
-          levelBestMoves: nextBestMoves,
-          coins: prev.coins + payload.coinsEarned,
-          xp: (Number(prev.xp) || 0) + payload.xpEarned,
-          score: newScore,
-          bestScore: Math.max(prev.bestScore, newScore),
-          totalMoves: prev.totalMoves + payload.moves,
-          achievements: nextAchievements,
-          collections: nextCollections,
-          dailyClears: nextDailyClears,
-          dailyChallengeStreak,
-          perfectLevels: nextPerfect,
-          dailyMissions: nextDailyMissions,
-        };
-        saveProgress(updated);
-        if (typeof window !== 'undefined') {
-          const authEmail = localStorage.getItem('rss-liquid-flow-auth');
-          if (authEmail) {
-            saveAccountProgressBackup(authEmail, updated);
-            syncAccountLevel(authEmail, updated.currentLevel);
-          }
+      } else {
+        const key = String(payload.levelId);
+        const firstClear = !nextCompleted[key];
+        nextCompleted[key] = true;
+        if (firstClear) levelsCleared += 1;
+        nextStars[key] = Math.max(Number(nextStars[key]) || 0, earnedStars);
+        nextScores[key] = Math.max(Number(nextScores[key]) || 0, fiveDigitScoreIncrement);
+        if (payload.timeTakenSec && payload.timeTakenSec > 0) {
+          const prevBest = Number(nextBestTimes[key]) || 0;
+          nextBestTimes[key] =
+            prevBest > 0 ? Math.min(prevBest, payload.timeTakenSec) : payload.timeTakenSec;
         }
-        return updated;
+        if (payload.moves && payload.moves > 0) {
+          const prevBestMoves = Number(nextBestMoves[key]) || 0;
+          nextBestMoves[key] =
+            prevBestMoves > 0 ? Math.min(prevBestMoves, payload.moves) : payload.moves;
+        }
+        if (payload.isPerfect) {
+          nextPerfect[key] = true;
+        }
+        const unlockedNext = payload.levelId + 1;
+        bestLevel = Math.max(bestLevel, unlockedNext);
+        if (payload.levelId >= currentLevel) {
+          currentLevel = unlockedNext;
+        }
+        recordLevelCompletionForInterstitial();
+      }
+
+      const nextAchievements = { ...prev.achievements };
+      ACHIEVEMENTS.forEach((a) => {
+        if (levelsCleared >= a.target) nextAchievements[a.id] = true;
       });
+
+      const nextCollections = { ...prev.collections };
+      GARDEN_PLANTS.forEach((p) => {
+        if (levelsCleared >= p.unlockAt) nextCollections[p.id] = true;
+      });
+
+      const prevMasteryLevel = getMasteryLevelNumber(prev.levelsCleared);
+      const nextMasteryLevel = getMasteryLevelNumber(levelsCleared);
+      const newlyReachedMastery =
+        !payload.isDaily && nextMasteryLevel > prevMasteryLevel
+          ? getMasteryMilestone(nextMasteryLevel)
+          : null;
+      const masteryBonusCoins = newlyReachedMastery ? newlyReachedMastery.bonusCoins : 0;
+
+      const newScore = prev.score + fiveDigitScoreIncrement;
+      const nextDailyMissions = applyDailyMissionDelta(
+        prev,
+        { levelsSolved: 1, coinsEarned: payload.coinsEarned + masteryBonusCoins },
+        todayKey
+      );
+
+      const updated: PlayerProgress = {
+        ...prev,
+        currentLevel,
+        bestLevel,
+        levelsCleared,
+        completedLevels: nextCompleted,
+        levelStars: nextStars,
+        levelScores: nextScores,
+        levelBestTimes: nextBestTimes,
+        levelBestMoves: nextBestMoves,
+        coins: prev.coins + payload.coinsEarned + masteryBonusCoins,
+        xp: (Number(prev.xp) || 0) + payload.xpEarned,
+        score: newScore,
+        bestScore: Math.max(prev.bestScore, newScore),
+        totalMoves: prev.totalMoves + payload.moves,
+        achievements: nextAchievements,
+        collections: nextCollections,
+        dailyClears: nextDailyClears,
+        dailyChallengeStreak,
+        perfectLevels: nextPerfect,
+        dailyMissions: nextDailyMissions,
+      };
+
+      // Synchronous, immediate real-time localStorage write & cross-tab broadcast
+      latestProgressRef.current = updated;
+      syncProgressToLocalStorage(updated, {
+        reason: payload.isDaily ? 'daily_level_complete' : 'level_complete',
+        completedLevelId: payload.levelId,
+      });
+
+      if (typeof window !== 'undefined') {
+        const authEmail = localStorage.getItem('rss-liquid-flow-auth');
+        if (authEmail) {
+          saveAccountProgressBackup(authEmail, updated);
+          syncAccountLevel(authEmail, updated.currentLevel);
+        }
+      }
+
+      setProgress(updated);
+      setVisibleMapLimit((prevLimit) =>
+        Math.max(prevLimit, Math.ceil((getMaxUnlockedLevel(updated) + 40) / 20) * 20)
+      );
+
+      if (newlyReachedMastery && typeof window !== 'undefined') {
+        if (masteryDelayTimerRef.current !== null) {
+          window.clearTimeout(masteryDelayTimerRef.current);
+        }
+        masteryDelayTimerRef.current = window.setTimeout(() => {
+          masteryDelayTimerRef.current = null;
+          setMasteryCelebration({
+            milestone: newlyReachedMastery,
+            isPreview: false,
+          });
+        }, 700);
+      }
     },
     [saveAccountProgressBackup, todayKey]
   );
@@ -610,6 +722,7 @@ export default function App() {
       ...progress,
       coins: progress.coins - 50,
       lifeState: {
+        ...livesNow,
         count: nextCount,
         lastRefillAt: nextCount >= MAX_STANDARD_LIVES ? 0 : livesNow.lastRefillAt,
       },
@@ -620,10 +733,21 @@ export default function App() {
     showToast('+1 Life restored for 50 coins.');
   }, [progress, settings.sfx, showToast]);
 
-  const handleGrantAdLife = useCallback(() => {
-    setProgress((prev) => addOneLife(prev).updated);
+  const handleGrantAdLife = useCallback((): boolean => {
+    const res = recordAdWatchedForLife(latestProgressRef.current);
+    latestProgressRef.current = res.updated;
+    setProgress(res.updated);
     soundFx.reward(settings.sfx);
-    showToast('+1 Life earned from rewarded ad!');
+    if (res.lifeGranted) {
+      showToast(`3/3 Ads complete · +1 Life unlocked!`);
+    } else {
+      showToast(
+        `Ad ${res.adsWatched}/${res.adsRequired} complete · Watch ${
+          res.adsRequired - res.adsWatched
+        } more ${res.adsRequired - res.adsWatched === 1 ? 'ad' : 'ads'} for +1 Life!`
+      );
+    }
+    return res.lifeGranted;
   }, [settings.sfx, showToast]);
 
   const handleSendFriendLife = useCallback(
@@ -671,11 +795,13 @@ export default function App() {
   );
 
   const handleShare = useCallback(async () => {
-    const url = 'https://rssapps.net/games/liquid-flow/';
+    const url = 'https://rssapps.net/games/liquid_flow';
     const text = `I'm on Level ${progress.currentLevel} in RSS Liquid Flow! Join me and share lives:`;
     const ok = await shareGameOrLifeRequest(text, url);
     setProgress((prev) => recordSocialShare(prev));
-    showToast(ok ? 'RSS Liquid Flow invite shared!' : 'Copy link: https://rssapps.net/games/liquid-flow/');
+    showToast(
+      ok ? 'RSS Liquid Flow invite shared!' : 'Copy link: https://rssapps.net/games/liquid_flow'
+    );
   }, [progress.currentLevel, showToast]);
 
   const handleClaimSocialBadge = useCallback(
@@ -734,7 +860,7 @@ export default function App() {
             className="flex items-center gap-2 text-left whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#E55A3C] rounded-xl"
           >
             <img
-              src="/logo.png"
+              src="./logo.png"
               alt="RSS Liquid Flow"
               className="w-9 h-9 sm:w-10 sm:h-10 object-contain shrink-0 drop-shadow-xs"
             />
@@ -746,8 +872,8 @@ export default function App() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setAuthModalOpen(true)}
-              aria-label="Account login or register"
+              onClick={() => handleNavClick('profile')}
+              aria-label="Open player profile and account"
               className="min-h-[38px] px-2.5 py-1 rounded-xl theme-surface-muted border text-xs font-bold theme-ink inline-flex items-center gap-1 cursor-pointer hover:opacity-90"
             >
               <User className="w-3.5 h-3.5 text-[#E55A3C]" />
@@ -756,12 +882,53 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => {
+                soundFx.tap(settings.sfx);
+                setDailyModalOpen(true);
+              }}
+              aria-label={`Daily login streak: ${consecutiveLoginDays} ${
+                consecutiveLoginDays === 1 ? 'day' : 'days'
+              }${consecutiveLoginDays >= 5 ? ' — hot streak active' : ''}. Open daily rewards`}
+              title={
+                consecutiveLoginDays >= 5
+                  ? `${consecutiveLoginDays}-day hot streak! Click to view daily rewards`
+                  : `${consecutiveLoginDays}-day login streak · Reach 5 days to ignite streak flames`
+              }
+              className={`min-h-[38px] px-2.5 sm:px-3 py-1 rounded-xl border inline-flex items-center gap-1.5 text-xs sm:text-sm font-display font-bold tabular-nums cursor-pointer hover:opacity-95 transition-colors overflow-visible ${
+                consecutiveLoginDays >= 5
+                  ? 'bg-[#FFF1E6] dark:bg-[#3B2114] border-[#FDBA74] dark:border-[#9A4A1C] text-[#C2410C] dark:text-[#FDBA74] shadow-[0_0_12px_-3px_rgba(249,115,22,0.45)]'
+                  : 'bg-[#FFF4EA] dark:bg-[#2F1E18] border-[#F3C5A2] dark:border-[#6A3B24] text-[#B45309] dark:text-[#FBBF24]'
+              }`}
+            >
+              <StreakFlameIcon
+                streak={consecutiveLoginDays}
+                reduceMotion={settings.reduceMotion}
+                variant="inline"
+              />
+              <span>{consecutiveLoginDays}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setLivesModalOpen(true)}
-              aria-label={`Lives: ${lifeInfo.count}. Open lives and refill options`}
+              aria-label={`Lives: ${lifeInfo.count} of ${MAX_STANDARD_LIVES}${
+                needsHeaderLifeCountdown ? `, next life in ${headerLifeTimerText}` : ''
+              }. Open lives and refill options`}
+              title={
+                needsHeaderLifeCountdown
+                  ? `${lifeInfo.count}/${MAX_STANDARD_LIVES} Lives · Next free life in ${headerLifeTimerText} (30m refill · ${lifeInfo.dailyRefillsRemaining}/20 left today)`
+                  : `${lifeInfo.count}/${MAX_STANDARD_LIVES} Lives · Daily refills left: ${lifeInfo.dailyRefillsRemaining}/20`
+              }
               className="min-h-[38px] px-2.5 sm:px-3 py-1 rounded-xl bg-[#FFE7EC] dark:bg-[#3A1E33] border border-[#F3BCC8] dark:border-[#6A3256] inline-flex items-center gap-1.5 text-xs sm:text-sm font-display font-bold text-[#B82843] dark:text-[#FF8AA1] tabular-nums cursor-pointer hover:opacity-95"
             >
-              <Heart className="w-4 h-4 fill-current" />
+              <Heart className="w-4 h-4 fill-current shrink-0" />
               <span>{lifeInfo.count}</span>
+              {needsHeaderLifeCountdown && (
+                <span className="inline-flex items-center gap-0.5 pl-1 border-l border-[#F3BCC8] dark:border-[#6A3256] text-[10px] sm:text-xs font-extrabold opacity-95">
+                  <Clock className="w-3 h-3 shrink-0" />
+                  <span>{headerLifeTimerText}</span>
+                </span>
+              )}
             </button>
 
             <div
@@ -789,9 +956,11 @@ export default function App() {
             <div className="max-w-7xl mx-auto px-3 sm:px-6 h-10 sm:h-11 flex items-center justify-between gap-3 sm:gap-5">
               {/* Left: Consecutive Login Days Readout */}
               <div className="flex items-center gap-2 shrink-0">
-                <span className="w-6 h-6 rounded-lg bg-gradient-to-br from-[#F59E0B] to-[#E55A3C] text-white flex items-center justify-center shadow-xs shrink-0">
-                  <Flame className="w-3.5 h-3.5 fill-current" />
-                </span>
+                <StreakFlameIcon
+                  streak={consecutiveLoginDays}
+                  reduceMotion={settings.reduceMotion}
+                  variant="badge"
+                />
                 <div className="flex items-baseline gap-1.5 whitespace-nowrap tabular-nums">
                   <span className="font-display text-xs sm:text-sm font-bold theme-ink">
                     {consecutiveLoginDays}{' '}
@@ -872,30 +1041,33 @@ export default function App() {
 
       <main className={`relative z-10 flex-1 ${isPlaying ? 'min-h-0 overflow-hidden' : ''}`}>
         {screen === 'home' && (
-          <DashboardScreen
-            progress={progress}
-            maxUnlocked={maxUnlocked}
-            visibleLimit={visibleMapLimit}
-            referenceDateKey={todayKey}
-            reduceMotion={settings.reduceMotion}
-            sfxEnabled={settings.sfx}
-            canClaimDaily={dailyLoginStatus.canClaim}
-            canFreeSpin={canSpinFreeToday(progress, todayKey)}
-            onPlayCurrent={() => openLevel(progress.currentLevel, false)}
-            onSelectLevel={(lv) => setSelectedDetailLevel(lv)}
-            onLockedTap={handleLockedTap}
-            onLoadMore={() => setVisibleMapLimit((prev) => prev + 100)}
-            onEnsureVisibleLevel={(lv) =>
-              setVisibleMapLimit((prev) => Math.max(prev, Math.ceil((lv + 20) / 20) * 20))
-            }
-            onSendFriendLife={handleSendFriendLife}
-            onAddFriend={handleAddFriend}
-            onToggleSfx={() => updateSettings({ ...settings, sfx: !settings.sfx })}
-            onOpenSettings={() => setSettingsOpen(true)}
-            onOpenDailyModal={() => setDailyModalOpen(true)}
-            onOpenWheel={() => setWheelModalOpen(true)}
-            onOpenMasteryShowcase={(lv) => setMasteryShowcaseLevel(lv)}
-          />
+          <>
+            <DashboardScreen
+              progress={progress}
+              maxUnlocked={maxUnlocked}
+              visibleLimit={visibleMapLimit}
+              referenceDateKey={todayKey}
+              reduceMotion={settings.reduceMotion}
+              sfxEnabled={settings.sfx}
+              canClaimDaily={dailyLoginStatus.canClaim}
+              canFreeSpin={canSpinFreeToday(progress, todayKey)}
+              onPlayCurrent={() => openLevel(progress.currentLevel, false)}
+              onSelectLevel={(lv) => setSelectedDetailLevel(lv)}
+              onLockedTap={handleLockedTap}
+              onLoadMore={() => setVisibleMapLimit((prev) => prev + 100)}
+              onEnsureVisibleLevel={(lv) =>
+                setVisibleMapLimit((prev) => Math.max(prev, Math.ceil((lv + 20) / 20) * 20))
+              }
+              onSendFriendLife={handleSendFriendLife}
+              onAddFriend={handleAddFriend}
+              onToggleSfx={() => updateSettings({ ...settings, sfx: !settings.sfx })}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenDailyModal={() => setDailyModalOpen(true)}
+              onOpenWheel={() => setWheelModalOpen(true)}
+              onOpenMasteryShowcase={(lv) => setMasteryShowcaseLevel(lv)}
+            />
+            <AdBannerSlot placement="dashboard" className="-mt-20 mb-28" />
+          </>
         )}
 
         {screen === 'play' && (
@@ -918,7 +1090,15 @@ export default function App() {
               onLoseLifeOnFailure={handleLoseLifeOnFailure}
               onGrantAdLife={handleGrantAdLife}
               onOpenLivesModal={() => setLivesModalOpen(true)}
-              onNextLevel={(nextLv) => openLevel(nextLv, false)}
+              onNextLevel={(nextLv) => {
+                if (masteryCelebration !== null) {
+                  openLevel(nextLv, false);
+                  return;
+                }
+                void maybeShowInterstitialAd('level_complete').finally(() => {
+                  openLevel(nextLv, false);
+                });
+              }}
               onToast={showToast}
             />
           </div>
@@ -927,22 +1107,25 @@ export default function App() {
         {screen === 'garden' && <GardenScreen progress={progress} />}
 
         {screen === 'rewards' && (
-          <RewardsScreen
-            progress={progress}
-            referenceDateKey={todayKey}
-            onClaimDailyLogin={() => {
-              handleClaimDailyReward();
-              setDailyModalOpen(true);
-            }}
-            onClaimMission={handleClaimDailyMission}
-            onPlayDaily={() => openLevel(progress.currentLevel, true)}
-            onPlayCurrent={() => openLevel(progress.currentLevel, false)}
-            onShare={handleShare}
-            onOpenWheel={() => setWheelModalOpen(true)}
-            onSendFriendLife={handleSendFriendLife}
-            onClaimFriendLife={handleClaimFriendLife}
-            onAddFriend={handleAddFriend}
-          />
+          <>
+            <RewardsScreen
+              progress={progress}
+              referenceDateKey={todayKey}
+              onClaimDailyLogin={() => {
+                handleClaimDailyReward();
+                setDailyModalOpen(true);
+              }}
+              onClaimMission={handleClaimDailyMission}
+              onPlayDaily={() => openLevel(progress.currentLevel, true)}
+              onPlayCurrent={() => openLevel(progress.currentLevel, false)}
+              onShare={handleShare}
+              onOpenWheel={() => setWheelModalOpen(true)}
+              onSendFriendLife={handleSendFriendLife}
+              onClaimFriendLife={handleClaimFriendLife}
+              onAddFriend={handleAddFriend}
+            />
+            <AdBannerSlot placement="rewards" className="-mt-20 mb-28" />
+          </>
         )}
 
         {screen === 'profile' && (
@@ -965,6 +1148,9 @@ export default function App() {
               window.scrollTo({ top: 0, behavior: 'auto' });
             }}
             onShare={handleShare}
+            onPreviewMastery={(milestone) => {
+              setMasteryCelebration({ milestone, isPreview: true });
+            }}
           />
         )}
       </main>
@@ -1041,15 +1227,6 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
       />
 
-      {/* Auth Login / Register Modal */}
-      <AuthModal
-        open={authModalOpen}
-        progress={progress}
-        onLogin={handleAuthLoginOrRegister}
-        onRegister={handleAuthLoginOrRegister}
-        onClose={() => setAuthModalOpen(false)}
-      />
-
       {/* Manual Update Confirmation Modal when Auto-Update is OFF */}
       <UpdateConfirmModal
         open={updateModalOpen}
@@ -1059,6 +1236,17 @@ export default function App() {
           void applyAppUpdate(pendingVersion);
         }}
         onDismiss={() => setUpdateModalOpen(false)}
+      />
+
+      {/* Celebratory Mastery Level Badge Reveal (every 10 levels cleared) */}
+      <MasteryCelebrationModal
+        open={masteryCelebration !== null}
+        milestone={masteryCelebration?.milestone ?? null}
+        isPreview={Boolean(masteryCelebration?.isPreview)}
+        sfxEnabled={settings.sfx}
+        reduceMotion={settings.reduceMotion}
+        themeId={settings.theme}
+        onClose={() => setMasteryCelebration(null)}
       />
 
       <OfflineIndicator />

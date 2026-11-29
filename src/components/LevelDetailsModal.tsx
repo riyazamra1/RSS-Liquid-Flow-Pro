@@ -225,25 +225,29 @@ export const LevelDetailsModal: React.FC<LevelDetailsModalProps> = ({
             </div>
           )}
 
-          {/* 3-Star Mastery Targets (Move Efficiency & Speed) */}
+          {/* 3-Star Mastery Targets (1: Level Complete, 2: Time Remain, 3: Move Remain) */}
           <div className="rounded-2xl theme-surface-muted border p-3 space-y-1.5">
             <div className="flex items-center justify-between text-xs font-bold theme-ink">
               <span className="inline-flex items-center gap-1.5">
                 <Award className="w-3.5 h-3.5 text-[#E59B14]" />
-                <span>3-Star Mastery Goals</span>
+                <span>3-Star &amp; 5-Digit Score Rules</span>
               </span>
               <span className="text-[11px] theme-ink-secondary tabular-nums">
                 {bestStars}/3 Earned
               </span>
             </div>
-            <div className="grid grid-cols-2 gap-2 text-[11px] font-semibold theme-ink-secondary tabular-nums pt-0.5">
+            <div className="grid grid-cols-3 gap-1.5 text-[11px] font-semibold theme-ink-secondary tabular-nums pt-0.5">
               <div className="flex items-center gap-1">
-                <Footprints className="w-3.5 h-3.5 text-[#E55A3C] shrink-0" />
-                <span>Moves: ≤ {moveTarget}</span>
+                <Check className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
+                <span>1★ Complete</span>
               </div>
               <div className="flex items-center gap-1">
                 <Clock className="w-3.5 h-3.5 text-[#E8A317] shrink-0" />
-                <span>Speed: ≤ {formatTargetTime(speedTargetSec)}</span>
+                <span>2★ Time ({formatTargetTime(levelData.timeLimit)})</span>
+              </div>
+              <div className="flex items-center gap-1">
+                <Footprints className="w-3.5 h-3.5 text-[#E55A3C] shrink-0" />
+                <span>3★ Moves ({levelData.moveLimit})</span>
               </div>
             </div>
           </div>

@@ -459,50 +459,18 @@ export function getDifficultyConstraints(
     };
   }
 
-  const variant = hashString(`rss-constraint:${levelId}`) % 2;
-
   switch (difficulty) {
     case 'Easy':
-      // Easy levels are relaxed: no timer, no move cap, no locked colored jar
-      return {
-        hasTimeLimit: false,
-        hasMoveLimit: false,
-        hasColoredJar: false,
-        targetType: 'relaxed',
-      };
     case 'Normal':
-      // Normal levels introduce ONE constraint (either Move Limit OR Time Limit)
-      return variant === 0
-        ? {
-            hasTimeLimit: false,
-            hasMoveLimit: true,
-            hasColoredJar: false,
-            targetType: 'moves',
-          }
-        : {
-            hasTimeLimit: true,
-            hasMoveLimit: false,
-            hasColoredJar: false,
-            targetType: 'time',
-          };
+      return {
+        hasTimeLimit: true,
+        hasMoveLimit: true,
+        hasColoredJar: false,
+        targetType: 'combo',
+      };
     case 'Hard':
-      // Hard levels introduce a Colored Target Jar paired with either Move Limit or Time Limit
-      return variant === 0
-        ? {
-            hasTimeLimit: false,
-            hasMoveLimit: true,
-            hasColoredJar: true,
-            targetType: 'color',
-          }
-        : {
-            hasTimeLimit: true,
-            hasMoveLimit: false,
-            hasColoredJar: true,
-            targetType: 'color',
-          };
     case 'Expert':
     case 'Master':
-      // Expert & Master levels engage Time Limit, Move Limit, and a Colored Target Jar
       return {
         hasTimeLimit: true,
         hasMoveLimit: true,
@@ -604,27 +572,27 @@ export function generateLevel(levelId: number, isDaily = false, dailyDate?: stri
   const extraRunsToSeparate = Math.max(colorCount * 2, startingRuns - colorCount);
   const difficultyBuffer =
     difficulty === 'Easy'
-      ? 4
+      ? 8
       : difficulty === 'Normal'
-      ? 3
+      ? 6
       : difficulty === 'Hard'
-      ? 3
-      : 2;
+      ? 5
+      : 4;
   const moveLimit = Math.max(
-    colorCount * 2 + 4,
-    Math.min(colorCount * 4 + 4, extraRunsToSeparate + difficultyBuffer + (hasColoredJar ? 2 : 0))
+    colorCount * 3 + 4,
+    Math.min(colorCount * 5 + 6, extraRunsToSeparate + difficultyBuffer + (hasColoredJar ? 2 : 0))
   );
 
   const timeLimit =
     difficulty === 'Easy'
-      ? 60
-      : difficulty === 'Normal'
-      ? 75
-      : difficulty === 'Hard'
       ? 90
-      : difficulty === 'Expert'
+      : difficulty === 'Normal'
+      ? 95
+      : difficulty === 'Hard'
       ? 105
-      : 120;
+      : difficulty === 'Expert'
+      ? 115
+      : 125;
 
   const allColorIds = Array.from({ length: colorCount }, (_, idx) => idx);
   const targetColorIds =
@@ -683,16 +651,17 @@ export function getStarMasteryTargets(moveLimit: number, timeLimit: number): {
 }
 
 /**
- * 1-3 Star Mastery Policy (Move Efficiency & Speed):
+ * 1-3 Star Mastery Policy:
  * - Star 1: Level Complete (always earned on clear)
- * - Star 2: Move Efficiency (solve within par moveTarget, <= 85% of move budget)
- * - Star 3: Speed Mastery (solve within speedTargetSec, <= 65% of time limit)
+ * - Star 2: Time Remain (remaining time > 0 converts to score)
+ * - Star 3: Move Remain (remaining moves > 0 converts to score)
+ * Every remaining second and remaining move converts to score, formatted as a 5-digit total.
  */
 export function evaluateLevelResult(
   movesUsed: number,
   moveBudget: number,
   remainingTimeSec: number,
-  totalTimeLimit = 75
+  totalTimeLimit = 90
 ): LevelScoreBreakdown {
   const safeRemainingTime = Math.max(0, Math.floor(remainingTimeSec));
   const safeRemainingMoves = Math.max(0, Math.floor(moveBudget - movesUsed));
@@ -702,28 +671,30 @@ export function evaluateLevelResult(
   const { moveTarget, speedTargetSec } = getStarMasteryTargets(moveBudget, safeTotalTime);
 
   const completeStar = true;
-  const moveEfficiencyStar = movesUsed <= moveTarget;
-  const speedStar = safeRemainingTime > 0 && elapsedSec <= speedTargetSec;
+  const timeBalanceStar = safeRemainingTime > 0;
+  const movesBalanceStar = safeRemainingMoves > 0;
+  const speedStar = timeBalanceStar;
+  const moveEfficiencyStar = movesBalanceStar;
 
   const stars =
-    (completeStar ? 1 : 0) + (moveEfficiencyStar ? 1 : 0) + (speedStar ? 1 : 0);
+    (completeStar ? 1 : 0) + (timeBalanceStar ? 1 : 0) + (movesBalanceStar ? 1 : 0);
 
   const moveEfficiencyPct = Math.min(
     100,
     Math.max(0, Math.round((moveTarget / Math.max(1, movesUsed)) * 100))
   );
 
-  const baseScore = 12500;
-  const timeScore = safeRemainingTime * 120;
-  const movesScore = safeRemainingMoves * 350;
+  const baseScore = 10000;
+  const timeScore = safeRemainingTime * 150;
+  const movesScore = safeRemainingMoves * 450;
   const rawTotal = baseScore + timeScore + movesScore;
   const totalScore = Math.min(99999, Math.max(10000, rawTotal));
 
   return {
     stars,
     completeStar,
-    timeBalanceStar: speedStar,
-    movesBalanceStar: moveEfficiencyStar,
+    timeBalanceStar,
+    movesBalanceStar,
     moveEfficiencyStar,
     speedStar,
     movesUsed,

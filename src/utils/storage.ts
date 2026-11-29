@@ -15,13 +15,20 @@ import { ACHIEVEMENTS, GARDEN_PLANTS } from './levelGenerator';
 import { normalizeThemeId } from './themes';
 
 // Preserve exact RSS LIQUID FLOW localStorage keys so existing progress is NEVER lost or wiped
-const KEY_PROGRESS_V3 = 'liquid-flow-progress-v3';
-const KEY_LEGACY_STATE = 'liquid-flow-progress';
-const KEY_DAILY_LOGIN = 'liquid-flow-login';
-const KEY_SETTINGS = 'liquid-flow-settings';
+export const KEY_PROGRESS_V3 = 'liquid-flow-progress-v3';
+export const KEY_LEGACY_STATE = 'liquid-flow-progress';
+export const KEY_DAILY_LOGIN = 'liquid-flow-login';
+export const KEY_SETTINGS = 'liquid-flow-settings';
+export const KEY_AUTH_EMAIL = 'rss-liquid-flow-auth';
+
+export function getAccountProgressKey(email: string): string {
+  return `rss-liquid-flow-progress-user:${email.trim().toLowerCase()}`;
+}
 
 export const MAX_STANDARD_LIVES = 5;
 export const LIFE_REFILL_MS = 30 * 60 * 1000; // 30 minutes per life
+export const MAX_DAILY_LIFE_REFILLS = 20; // Daily life refill limit = 20
+export const ADS_REQUIRED_FOR_EXTRA_LIFE = 3; // 3 ads watched = +1 life
 export const MAX_FRIEND_LIVES_PER_DAY = 2;
 
 const FRIEND_AVATAR_COLORS = [
@@ -287,33 +294,78 @@ function safeParse<T>(raw: string | null): Partial<T> {
   }
 }
 
-export function recomputeLives(lifeState: { count: number; lastRefillAt: number }): {
+export function recomputeLives(
+  lifeState: {
+    count: number;
+    lastRefillAt: number;
+    dailyRefillDate?: string;
+    dailyRefillsUsed?: number;
+    adWatchProgress?: number;
+  },
+  dateKey: string = formatDateKey()
+): {
   count: number;
   lastRefillAt: number;
   nextRefillAt: number;
+  dailyRefillDate: string;
+  dailyRefillsUsed: number;
+  dailyRefillsRemaining: number;
+  adWatchProgress: number;
 } {
   const now = Date.now();
-  let count = Number.isFinite(lifeState.count)
+  let count = Number.isFinite(lifeState?.count)
     ? Math.max(0, Math.floor(lifeState.count))
     : MAX_STANDARD_LIVES;
-  let lastRefillAt = Number(lifeState.lastRefillAt) || 0;
+  let lastRefillAt = Number(lifeState?.lastRefillAt) || 0;
+  const storedDate =
+    typeof lifeState?.dailyRefillDate === 'string' && lifeState.dailyRefillDate
+      ? lifeState.dailyRefillDate
+      : dateKey;
+  let dailyRefillsUsed =
+    storedDate === dateKey
+      ? Math.max(0, Math.min(MAX_DAILY_LIFE_REFILLS, Math.floor(Number(lifeState?.dailyRefillsUsed) || 0)))
+      : 0;
+  const adWatchProgress = Math.max(
+    0,
+    Math.min(ADS_REQUIRED_FOR_EXTRA_LIFE - 1, Math.floor(Number(lifeState?.adWatchProgress) || 0))
+  );
 
   if (count < MAX_STANDARD_LIVES) {
-    if (!lastRefillAt) lastRefillAt = now;
-    const elapsed = Math.max(0, now - lastRefillAt);
-    const gained = Math.floor(elapsed / LIFE_REFILL_MS);
-    if (gained > 0) {
-      count = Math.min(MAX_STANDARD_LIVES, count + gained);
-      lastRefillAt = count >= MAX_STANDARD_LIVES ? 0 : lastRefillAt + gained * LIFE_REFILL_MS;
+    const remainingQuota = Math.max(0, MAX_DAILY_LIFE_REFILLS - dailyRefillsUsed);
+    if (remainingQuota > 0) {
+      if (!lastRefillAt) lastRefillAt = now;
+      const elapsed = Math.max(0, now - lastRefillAt);
+      const rawGained = Math.floor(elapsed / LIFE_REFILL_MS);
+      const neededToMax = MAX_STANDARD_LIVES - count;
+      const actualGained = Math.min(rawGained, neededToMax, remainingQuota);
+      if (actualGained > 0) {
+        count += actualGained;
+        dailyRefillsUsed += actualGained;
+        if (count >= MAX_STANDARD_LIVES || dailyRefillsUsed >= MAX_DAILY_LIFE_REFILLS) {
+          lastRefillAt = 0;
+        } else {
+          lastRefillAt = lastRefillAt + actualGained * LIFE_REFILL_MS;
+        }
+      }
+    } else {
+      // Daily refill limit (20/day) reached — timer pauses until next day
+      lastRefillAt = 0;
     }
   } else {
     lastRefillAt = 0;
   }
 
+  const dailyRefillsRemaining = Math.max(0, MAX_DAILY_LIFE_REFILLS - dailyRefillsUsed);
+  const canTimerRefill = count < MAX_STANDARD_LIVES && dailyRefillsRemaining > 0;
+
   return {
     count,
-    lastRefillAt,
-    nextRefillAt: count < MAX_STANDARD_LIVES ? lastRefillAt + LIFE_REFILL_MS : 0,
+    lastRefillAt: canTimerRefill ? lastRefillAt || now : 0,
+    nextRefillAt: canTimerRefill ? (lastRefillAt || now) + LIFE_REFILL_MS : 0,
+    dailyRefillDate: dateKey,
+    dailyRefillsUsed,
+    dailyRefillsRemaining,
+    adWatchProgress,
   };
 }
 
@@ -408,16 +460,24 @@ export function loadProgress(): PlayerProgress {
     .filter((k) => completedLevels[k])
     .reduce((acc, k) => Math.max(acc, Number(k) || 0), 0);
 
-  const currentLevel = Math.max(1, Number(legacy.level) || highestCompleted + 1);
+  const v3CurrentLevel = Math.max(0, Number(v3.currentLevel) || 0);
+  const currentLevel = Math.max(
+    1,
+    v3CurrentLevel || Number(legacy.level) || highestCompleted + 1,
+    highestCompleted + 1
+  );
   const bestLevel = Math.max(storedBestLevel, highestCompleted + 1, currentLevel);
 
-  const rawLife = (v3.lifeState as { count?: number; lastRefillAt?: number } | undefined) || {
+  const rawLife = (v3.lifeState as Partial<PlayerProgress['lifeState']> | undefined) || {
     count: MAX_STANDARD_LIVES,
     lastRefillAt: 0,
   };
   const syncedLife = recomputeLives({
     count: rawLife.count === 0 ? 0 : Number(rawLife.count) || MAX_STANDARD_LIVES,
     lastRefillAt: Number(rawLife.lastRefillAt) || 0,
+    dailyRefillDate: typeof rawLife.dailyRefillDate === 'string' ? rawLife.dailyRefillDate : undefined,
+    dailyRefillsUsed: Number(rawLife.dailyRefillsUsed) || 0,
+    adWatchProgress: Number(rawLife.adWatchProgress) || 0,
   });
 
   const achievements: Record<string, boolean> = {
@@ -492,14 +552,17 @@ export function loadProgress(): PlayerProgress {
     levelScores,
     levelBestTimes,
     levelBestMoves,
-    coins: Math.max(0, Number(legacy.coins ?? v3.coins) || 0),
+    coins: Math.max(0, Number(v3.coins ?? legacy.coins) || 0),
     xp: Math.max(0, Number(v3.xp) || 0),
-    bestScore: Math.max(0, Number(legacy.bestScore ?? legacy.score ?? v3.bestScore) || 0),
-    score: Math.max(0, Number(legacy.score) || 0),
+    bestScore: Math.max(0, Number(v3.bestScore ?? legacy.bestScore ?? legacy.score) || 0),
+    score: Math.max(0, Number(v3.score ?? legacy.score) || 0),
     totalMoves: Math.max(0, Number(v3.totalMoves ?? legacy.moves) || 0),
     lifeState: {
       count: syncedLife.count,
       lastRefillAt: syncedLife.lastRefillAt,
+      dailyRefillDate: syncedLife.dailyRefillDate,
+      dailyRefillsUsed: syncedLife.dailyRefillsUsed,
+      adWatchProgress: syncedLife.adWatchProgress,
     },
     achievements,
     collections,
@@ -538,7 +601,13 @@ export function createDefaultProgress(): PlayerProgress {
     bestScore: 0,
     score: 0,
     totalMoves: 0,
-    lifeState: { count: MAX_STANDARD_LIVES, lastRefillAt: 0 },
+    lifeState: {
+      count: MAX_STANDARD_LIVES,
+      lastRefillAt: 0,
+      dailyRefillDate: formatDateKey(),
+      dailyRefillsUsed: 0,
+      adWatchProgress: 0,
+    },
     achievements: {},
     collections: { sprout: true },
     dailyClears: {},
@@ -579,10 +648,12 @@ export function createDefaultProgress(): PlayerProgress {
 export function saveProgress(progress: PlayerProgress): void {
   if (typeof window === 'undefined') return;
   try {
+    const now = Date.now();
     const existingV3 = safeParse<Record<string, unknown>>(localStorage.getItem(KEY_PROGRESS_V3));
     const mergedV3 = {
       ...existingV3,
       playerName: progress.playerName,
+      currentLevel: progress.currentLevel,
       bestLevel: progress.bestLevel,
       levelsCleared: progress.levelsCleared,
       completedLevels: progress.completedLevels,
@@ -592,6 +663,7 @@ export function saveProgress(progress: PlayerProgress): void {
       levelBestMoves: progress.levelBestMoves,
       coins: progress.coins,
       xp: progress.xp,
+      score: progress.score,
       bestScore: progress.bestScore,
       totalMoves: progress.totalMoves,
       lifeState: progress.lifeState,
@@ -608,6 +680,7 @@ export function saveProgress(progress: PlayerProgress): void {
       spinWheel: progress.spinWheel,
       friends: progress.friends,
       socialStats: progress.socialStats,
+      updatedAt: now,
     };
     localStorage.setItem(KEY_PROGRESS_V3, JSON.stringify(mergedV3));
 
@@ -633,6 +706,11 @@ export function saveProgress(progress: PlayerProgress): void {
       lastRewardSummary: progress.dailyLogin.lastRewardSummary,
     };
     localStorage.setItem(KEY_DAILY_LOGIN, JSON.stringify(mergedLogin));
+
+    const activeAuthEmail = localStorage.getItem(KEY_AUTH_EMAIL)?.trim().toLowerCase();
+    if (activeAuthEmail) {
+      localStorage.setItem(getAccountProgressKey(activeAuthEmail), JSON.stringify(progress));
+    }
   } catch {
     // Ignore storage quota errors
   }
@@ -680,13 +758,17 @@ export function deductOneLife(progress: PlayerProgress): {
 } {
   const livesNow = recomputeLives(progress.lifeState);
   const nextCount = Math.max(0, livesNow.count - 1);
-  const nextRefillAt =
-    nextCount >= MAX_STANDARD_LIVES ? 0 : livesNow.lastRefillAt || Date.now();
+  const canTimerRefill =
+    nextCount < MAX_STANDARD_LIVES && livesNow.dailyRefillsRemaining > 0;
+  const nextRefillAt = canTimerRefill ? livesNow.lastRefillAt || Date.now() : 0;
   const updated: PlayerProgress = {
     ...progress,
     lifeState: {
       count: nextCount,
       lastRefillAt: nextRefillAt,
+      dailyRefillDate: livesNow.dailyRefillDate,
+      dailyRefillsUsed: livesNow.dailyRefillsUsed,
+      adWatchProgress: livesNow.adWatchProgress,
     },
   };
   saveProgress(updated);
@@ -704,10 +786,50 @@ export function addOneLife(progress: PlayerProgress): {
     lifeState: {
       count: nextCount,
       lastRefillAt: nextCount >= MAX_STANDARD_LIVES ? 0 : livesNow.lastRefillAt,
+      dailyRefillDate: livesNow.dailyRefillDate,
+      dailyRefillsUsed: livesNow.dailyRefillsUsed,
+      adWatchProgress: livesNow.adWatchProgress,
     },
   };
   saveProgress(updated);
   return { updated, count: nextCount };
+}
+
+/**
+ * Records 1 completed rewarded ad toward the 3-ads-for-1-life requirement.
+ * When the player completes 3 ads, grants +1 life and resets adWatchProgress to 0.
+ */
+export function recordAdWatchedForLife(progress: PlayerProgress): {
+  updated: PlayerProgress;
+  lifeGranted: boolean;
+  adsWatched: number;
+  adsRequired: number;
+  count: number;
+} {
+  const livesNow = recomputeLives(progress.lifeState);
+  const nextAdCount = livesNow.adWatchProgress + 1;
+  const lifeGranted = nextAdCount >= ADS_REQUIRED_FOR_EXTRA_LIFE;
+  const nextCount = lifeGranted ? livesNow.count + 1 : livesNow.count;
+  const nextAdWatchProgress = lifeGranted ? 0 : nextAdCount;
+
+  const updated: PlayerProgress = {
+    ...progress,
+    lifeState: {
+      count: nextCount,
+      lastRefillAt: nextCount >= MAX_STANDARD_LIVES ? 0 : livesNow.lastRefillAt,
+      dailyRefillDate: livesNow.dailyRefillDate,
+      dailyRefillsUsed: livesNow.dailyRefillsUsed,
+      adWatchProgress: nextAdWatchProgress,
+    },
+  };
+  saveProgress(updated);
+  return {
+    updated,
+    lifeGranted,
+    adsWatched: lifeGranted ? ADS_REQUIRED_FOR_EXTRA_LIFE : nextAdWatchProgress,
+    adsRequired: ADS_REQUIRED_FOR_EXTRA_LIFE,
+    count: nextCount,
+  };
 }
 
 export function getFriendDailyQuota(friend: FriendEntry, dateKey: string) {
@@ -780,6 +902,7 @@ export function claimLifeFromFriend(
   const updated: PlayerProgress = {
     ...progress,
     lifeState: {
+      ...livesNow,
       count: nextLifeCount,
       lastRefillAt: nextLifeCount >= MAX_STANDARD_LIVES ? 0 : livesNow.lastRefillAt,
     },
@@ -1022,6 +1145,7 @@ export function applyDailyLoginClaim(
     ...progress,
     coins: progress.coins + reward.totalCoins,
     lifeState: {
+      ...syncedLives,
       count: newLifeCount,
       lastRefillAt: newLastRefillAt,
     },
@@ -1314,6 +1438,30 @@ export function getDailySpinStatus(
   };
 }
 
+export function getMsUntilNextDailySpinReset(nowMs: number = Date.now()): number {
+  const now = new Date(nowMs);
+  const nextMidnight = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + 1,
+    0,
+    0,
+    0,
+    0
+  );
+  return Math.max(0, nextMidnight.getTime() - nowMs);
+}
+
+export function formatCountdownHMS(ms: number): string {
+  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return [hours, minutes, seconds]
+    .map((unit) => String(unit).padStart(2, '0'))
+    .join(':');
+}
+
 export function canSpinFreeToday(
   progress: PlayerProgress,
   referenceDateKey: string = formatDateKey()
@@ -1356,6 +1504,7 @@ export function applySpinWheelOutcome(
     ...progress,
     coins: Math.max(0, progress.coins + segment.coins),
     lifeState: {
+      ...syncedLives,
       count: nextLifeCount,
       lastRefillAt: nextLastRefillAt,
     },

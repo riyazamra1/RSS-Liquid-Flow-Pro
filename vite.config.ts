@@ -5,8 +5,14 @@ import path from 'path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
+  const isProduction = mode === 'production';
   return {
+    base: isProduction ? './' : '/',
+    define: {
+      // Strictly enforce VITE_GOOGLE_ADS_TEST_MODE="true" in development and "false" in production/release builds
+      'import.meta.env.VITE_GOOGLE_ADS_TEST_MODE': JSON.stringify(isProduction ? 'false' : 'true'),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -23,7 +29,7 @@ export default defineConfig(() => {
           'pwa-maskable-512x512.png',
         ],
         manifest: {
-          id: '/',
+          id: './',
           name: 'RSS Liquid Flow',
           short_name: 'Liquid Flow',
           description:
@@ -32,24 +38,24 @@ export default defineConfig(() => {
           background_color: '#FAF6EC',
           display: 'standalone',
           orientation: 'portrait',
-          start_url: '/',
-          scope: '/',
+          start_url: './',
+          scope: './',
           categories: ['games', 'puzzle', 'casual'],
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: './pwa-192x192.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: './pwa-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: './pwa-maskable-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',

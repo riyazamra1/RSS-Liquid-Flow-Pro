@@ -156,4 +156,20 @@ export const soundFx = {
     const notes = [587.33, 783.99, 1046.5, 1318.51];
     notes.forEach((n, idx) => playTone(n, 0.16, 'triangle', 0.085, idx * 0.048));
   },
+
+  masteryFanfare(enabled: boolean) {
+    if (!enabled) return;
+    // Stage 1: Crystalline shimmer swell
+    playTone(392.0, 0.34, 'sine', 0.055, 0);
+    playTone(523.25, 0.32, 'triangle', 0.065, 0.08);
+    // Stage 2: Rising triumphant arpeggio on badge unveil
+    const arpeggio = [523.25, 659.25, 783.99, 987.77, 1046.5];
+    arpeggio.forEach((freq, idx) => {
+      playTone(freq, 0.22, 'triangle', 0.085, 0.32 + idx * 0.075);
+    });
+    // Stage 3: Radiant high-harmonic chord sparkle
+    playTone(1318.51, 0.42, 'sine', 0.075, 0.72);
+    playTone(1567.98, 0.48, 'sine', 0.065, 0.78);
+    playTone(2093.0, 0.55, 'sine', 0.05, 0.84);
+  },
 };

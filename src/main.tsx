@@ -5,17 +5,21 @@ import './index.css';
 // Remove any older service worker registered for this game path. A stale
 // navigation cache can otherwise keep serving an outdated page in Chrome
 // or Telegram's embedded browser after the app has been updated.
-const GAME_SERVICE_WORKER_PATH = '/games/liquid-flow-pro/';
+const GAME_SERVICE_WORKER_PATHS = [
+  '/games/liquid_flow',
+  '/games/liquid-flow',
+  '/games/liquid-flow-pro',
+];
 if (
   'serviceWorker' in navigator &&
-  window.location.pathname.startsWith(GAME_SERVICE_WORKER_PATH)
+  GAME_SERVICE_WORKER_PATHS.some((p) => window.location.pathname.startsWith(p))
 ) {
   void navigator.serviceWorker.getRegistrations().then(async (registrations) => {
     const gameRegistrations = registrations.filter((registration) => {
       const scope = new URL(registration.scope);
       return (
         scope.origin === window.location.origin &&
-        scope.pathname.startsWith(GAME_SERVICE_WORKER_PATH)
+        GAME_SERVICE_WORKER_PATHS.some((p) => scope.pathname.startsWith(p))
       );
     });
 
@@ -41,3 +45,40 @@ if (
 }
 
 createRoot(document.getElementById('root')!).render(<App />);
+
+// Dismiss the initial HTML boot splash cleanly once React has mounted.
+const dismissBootSplash = () => {
+  const dismissFn = (window as Window & { __dismissRssBootSplash?: (immediate?: boolean) => void })
+    .__dismissRssBootSplash;
+  const hasCompletedOnboarding = Boolean(
+    localStorage.getItem('rss-liquid-flow-onboarding-done') &&
+      localStorage.getItem('rss-liquid-flow-auth')
+  );
+
+  if (!hasCompletedOnboarding) {
+    // OnboardingFlow renders its own animated splash screen; hand off immediately.
+    requestAnimationFrame(() => {
+      if (dismissFn) {
+        dismissFn(true);
+      } else {
+        document.getElementById('rss-boot-splash')?.remove();
+      }
+    });
+    return;
+  }
+
+  // Returning signed-in player: fade cleanly into the game with minimal delay.
+  const startedAt = Number(document.documentElement.dataset.rssSplashStartedAt || Date.now());
+  const elapsed = Date.now() - startedAt;
+  const remaining = Math.max(0, 180 - elapsed);
+  window.setTimeout(() => {
+    if (dismissFn) {
+      dismissFn(false);
+    } else {
+      document.getElementById('rss-boot-splash')?.remove();
+    }
+  }, remaining);
+};
+
+dismissBootSplash();
+

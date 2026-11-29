@@ -147,6 +147,54 @@ const WORLD_BACKGROUNDS: Record<number, WorldBackgroundTheme> = {
   },
 };
 
+const UNIQUE_WORLD_IMAGES = [
+  mapTropicalLagoonImg,
+  mapAmberTerracesImg,
+  mapBlossomSpringsImg,
+  mapJungleTempleImg,
+  mapCrystalCoveImg,
+  mapCrystalPeaksImg,
+];
+
+let worldImagesPreloaded = false;
+function preloadWorldMapImages(priorityWorldId: number): void {
+  if (worldImagesPreloaded || typeof window === 'undefined') return;
+  worldImagesPreloaded = true;
+
+  const priorityImg = getWorldBgTheme(priorityWorldId).image;
+  const ordered = [
+    priorityImg,
+    ...UNIQUE_WORLD_IMAGES.filter((src) => src !== priorityImg),
+  ];
+
+  ordered.forEach((src, index) => {
+    const decodeImg = () => {
+      const img = new Image();
+      img.decoding = 'async';
+      if (index === 0) {
+        (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = 'high';
+      }
+      img.src = src;
+      if (typeof img.decode === 'function') {
+        img.decode().catch(() => {
+          // Ignore decode errors
+        });
+      }
+    };
+
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void) => void;
+    };
+    if (index <= 1) {
+      decodeImg();
+    } else if (typeof win.requestIdleCallback === 'function') {
+      win.requestIdleCallback(decodeImg);
+    } else {
+      window.setTimeout(decodeImg, index * 60);
+    }
+  });
+}
+
 function getWorldBgTheme(worldId: number): WorldBackgroundTheme {
   const mappedId = ((worldId - 1) % 10) + 1;
   return WORLD_BACKGROUNDS[mappedId] ?? WORLD_BACKGROUNDS[1];
@@ -311,9 +359,10 @@ export const LevelJourneyMap: React.FC<LevelJourneyMapProps> = ({
   };
 
   useEffect(() => {
+    preloadWorldMapImages(getWorldForLevel(progress.currentLevel).id);
     const timer = window.setTimeout(() => {
       scrollToLevel(progress.currentLevel);
-    }, 80);
+    }, 30);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reduceMotion]);
@@ -659,6 +708,8 @@ export const LevelJourneyMap: React.FC<LevelJourneyMapProps> = ({
                   style={{
                     borderColor: bgTheme.borderAccent,
                     contain: 'layout paint style',
+                    contentVisibility: isNearCurrent ? 'visible' : 'auto',
+                    containIntrinsicSize: `auto ${chapter.canvasHeight + 76}px`,
                   }}
                 >
                   {/* Dedicated 20-Level World Header Gate */}
@@ -717,7 +768,16 @@ export const LevelJourneyMap: React.FC<LevelJourneyMapProps> = ({
                         <img
                           src={bgTheme.image}
                           alt={`World ${chapter.world.id}: ${chapter.world.name}`}
+                          width={768}
+                          height={1376}
                           loading={isNearCurrent ? 'eager' : 'lazy'}
+                          fetchPriority={
+                            chapter.world.id === currentWorld.id
+                              ? 'high'
+                              : isNearCurrent
+                              ? 'auto'
+                              : 'low'
+                          }
                           decoding="async"
                           referrerPolicy="no-referrer"
                           onError={() =>

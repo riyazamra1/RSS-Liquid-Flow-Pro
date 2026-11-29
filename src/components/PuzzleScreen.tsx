@@ -37,6 +37,12 @@ import {
 import { getTelegramWebApp, triggerPlatformHaptic } from '../utils/platform';
 import { requestRewardedAd, RewardedAdPlacement } from '../utils/rewardedAds';
 import { soundFx } from '../utils/sound';
+import {
+  ADS_REQUIRED_FOR_EXTRA_LIFE,
+  MAX_DAILY_LIFE_REFILLS,
+  MAX_STANDARD_LIVES,
+  recomputeLives,
+} from '../utils/storage';
 import { VictoryConfetti } from './VictoryConfetti';
 
 interface PuzzleScreenProps {
@@ -57,6 +63,8 @@ interface PuzzleScreenProps {
     isDaily: boolean;
     dailyDate?: string;
     moves: number;
+    remainingMoves: number;
+    remainingTimeSec: number;
     stars: number;
     scoreEarned: number;
     coinsEarned: number;
@@ -66,7 +74,7 @@ interface PuzzleScreenProps {
   }) => void;
   onSpendLifeForRetry: (levelId: number) => boolean;
   onLoseLifeOnFailure: (levelId: number) => number;
-  onGrantAdLife: () => void;
+  onGrantAdLife: () => boolean;
   onOpenLivesModal: () => void;
   onNextLevel: (nextLevelId: number) => void;
   onToast: (message: string) => void;
@@ -178,6 +186,98 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
     timeSaved?: number;
     isImprovement: boolean;
   } | null>(null);
+  const [lifeClockNow, setLifeClockNow] = useState(() => Date.now());
+  const [animatedVictory, setAnimatedVictory] = useState<{
+    baseScore: number;
+    timeScore: number;
+    movesScore: number;
+    totalScore: number;
+    remTime: number;
+    remMoves: number;
+    done: boolean;
+  } | null>(null);
+
+  const lifeInfo = useMemo(() => recomputeLives(progress.lifeState), [progress.lifeState]);
+  const needsLifeCountdown = lifeInfo.count < MAX_STANDARD_LIVES && lifeInfo.nextRefillAt > 0;
+  const lifeCountdownText = useMemo(() => {
+    if (!needsLifeCountdown) return '';
+    const totalSec = Math.max(0, Math.ceil((lifeInfo.nextRefillAt - lifeClockNow) / 1000));
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }, [needsLifeCountdown, lifeInfo.nextRefillAt, lifeClockNow]);
+  const nextAdStep = Math.min(ADS_REQUIRED_FOR_EXTRA_LIFE, lifeInfo.adWatchProgress + 1);
+
+  useEffect(() => {
+    if (!needsLifeCountdown) return;
+    setLifeClockNow(Date.now());
+    const id = window.setInterval(() => setLifeClockNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [needsLifeCountdown]);
+
+  // Live 5-digit score count-up & remaining time/moves conversion animation on level complete
+  useEffect(() => {
+    if (!victoryInfo) {
+      setAnimatedVictory(null);
+      return;
+    }
+
+    const bd = victoryInfo.breakdown;
+    if (reduceMotion) {
+      setAnimatedVictory({
+        baseScore: bd.baseScore,
+        timeScore: bd.timeScore,
+        movesScore: bd.movesScore,
+        totalScore: bd.totalScore,
+        remTime: 0,
+        remMoves: 0,
+        done: true,
+      });
+      return;
+    }
+
+    let rafId = 0;
+    const startMs = performance.now();
+    const baseEndMs = 420;
+    const timeEndMs = 960;
+    const movesEndMs = 1500;
+
+    const easeOut = (t: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
+
+    const tick = (nowMs: number) => {
+      const elapsed = Math.max(0, nowMs - startMs);
+      const baseP = easeOut(elapsed / baseEndMs);
+      const timeP = elapsed <= baseEndMs ? 0 : easeOut((elapsed - baseEndMs) / (timeEndMs - baseEndMs));
+      const movesP =
+        elapsed <= timeEndMs ? 0 : easeOut((elapsed - timeEndMs) / (movesEndMs - timeEndMs));
+
+      const curBase = Math.round(bd.baseScore * baseP);
+      const curTime = Math.round(bd.timeScore * timeP);
+      const curMoves = Math.round(bd.movesScore * movesP);
+      const done = elapsed >= movesEndMs;
+
+      const curTotal = done
+        ? bd.totalScore
+        : Math.min(99999, Math.max(0, curBase + curTime + curMoves));
+
+      setAnimatedVictory({
+        baseScore: done ? bd.baseScore : curBase,
+        timeScore: done ? bd.timeScore : curTime,
+        movesScore: done ? bd.movesScore : curMoves,
+        totalScore: curTotal,
+        remTime: done ? 0 : Math.max(0, Math.round(bd.remainingTimeSec * (1 - timeP))),
+        remMoves: done ? 0 : Math.max(0, Math.round(bd.remainingMoves * (1 - movesP))),
+        done,
+      });
+
+      if (!done) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [victoryInfo, reduceMotion]);
 
   // Auto-dismiss in-game best time toast
   useEffect(() => {
@@ -453,6 +553,8 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
           isDaily,
           dailyDate,
           moves: nextMoves,
+          remainingMoves: breakdown.remainingMoves,
+          remainingTimeSec: breakdown.remainingTimeSec,
           stars: breakdown.stars,
           scoreEarned: breakdown.totalScore,
           coinsEarned,
@@ -570,13 +672,18 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
       haptic('success');
       onToast('+5 moves added!');
     } else if (placement === 'extra-life') {
-      onGrantAdLife();
-      setOutOfLivesLocked(false);
-      setFailReason(null);
-      setResetConfirmOpen(false);
-      resetBoardFresh();
-      soundFx.reward(sfxEnabled);
-      haptic('success');
+      const granted = onGrantAdLife();
+      if (granted) {
+        setOutOfLivesLocked(false);
+        setFailReason(null);
+        setResetConfirmOpen(false);
+        resetBoardFresh();
+        soundFx.reward(sfxEnabled);
+        haptic('success');
+      } else {
+        soundFx.tap(sfxEnabled);
+        haptic('light');
+      }
     }
   };
 
@@ -718,9 +825,9 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
       pourIdCounter.current += 1;
       const animId = pourIdCounter.current;
       const speedMultiplier: 1 | 2 = fastForward ? 2 : 1;
-      const glideMs = Math.round(130 / speedMultiplier);
-      const returnAtMs = Math.round(400 / speedMultiplier);
-      const doneAtMs = Math.round(520 / speedMultiplier);
+      const glideMs = Math.round(95 / speedMultiplier);
+      const returnAtMs = Math.round(290 / speedMultiplier);
+      const doneAtMs = Math.round(380 / speedMultiplier);
 
       setSelected(null);
       setHistory((h) => [...h, prevSnapshot]);
@@ -1132,11 +1239,24 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
               <button
                 type="button"
                 onClick={onOpenLivesModal}
-                aria-label={`${availableLives} lives`}
+                aria-label={`${availableLives} lives${
+                  needsLifeCountdown ? `, next life in ${lifeCountdownText}` : ''
+                }`}
+                title={
+                  needsLifeCountdown
+                    ? `${availableLives}/${MAX_STANDARD_LIVES} Lives · Next free life in ${lifeCountdownText} (30m refill · ${lifeInfo.dailyRefillsRemaining}/${MAX_DAILY_LIFE_REFILLS} left today)`
+                    : `${availableLives}/${MAX_STANDARD_LIVES} Lives · Daily refills left: ${lifeInfo.dailyRefillsRemaining}/${MAX_DAILY_LIFE_REFILLS}`
+                }
                 className="min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#FFE7EC] dark:bg-[#3A1E33] border border-[#F3BCC8] dark:border-[#6A3256] font-display text-sm font-bold text-[#B82843] dark:text-[#FF8AA1] tabular-nums shrink-0 cursor-pointer"
               >
-                <Heart className="w-4 h-4 fill-current" />
+                <Heart className="w-4 h-4 fill-current shrink-0" />
                 <span>{availableLives}</span>
+                {needsLifeCountdown && (
+                  <span className="inline-flex items-center gap-0.5 pl-1 border-l border-[#F3BCC8] dark:border-[#6A3256] text-[10px] sm:text-xs font-extrabold opacity-95">
+                    <Clock className="w-3 h-3 shrink-0" />
+                    <span>{lifeCountdownText}</span>
+                  </span>
+                )}
               </button>
             </div>
           </div>
@@ -1755,7 +1875,7 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
                 ? 'Your current jars will reset to the start.'
                 : hasLifeForRetry
                 ? 'Restarting uses 1 life and resets all jars.'
-                : 'No lives left. Watch a real ad for +1 life or claim from friends.'}
+                : 'No lives left. Watch 3 ads for +1 life, wait 30m for refill, or claim from friends.'}
             </p>
             {adErrorMessage && (
               <p className="mt-2 text-xs font-semibold text-[#C93B22] dark:text-[#FF8A75]">
@@ -1777,10 +1897,14 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
                     type="button"
                     onClick={() => handleWatchRewardedAd('extra-life')}
                     disabled={Boolean(adLoading)}
-                    className="w-full min-h-[48px] rounded-2xl btn-tactile-emerald disabled:opacity-60 text-white font-display text-base font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full min-h-[48px] rounded-2xl btn-tactile-emerald disabled:opacity-60 text-white font-display text-base font-bold inline-flex items-center justify-center gap-2 cursor-pointer tabular-nums"
                   >
                     <Tv className="w-4 h-4" />
-                    <span>{adLoading === 'extra-life' ? 'Checking Ad…' : 'Watch Ad · +1 Life'}</span>
+                    <span>
+                      {adLoading === 'extra-life'
+                        ? 'Checking Ad…'
+                        : `Watch Ad (${nextAdStep}/${ADS_REQUIRED_FOR_EXTRA_LIFE}) · +1 Life`}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -1855,11 +1979,13 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
                   type="button"
                   onClick={() => handleWatchRewardedAd('extra-life')}
                   disabled={Boolean(adLoading)}
-                  className="w-full min-h-[46px] rounded-2xl btn-tactile-emerald disabled:opacity-60 text-white font-display text-base font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full min-h-[46px] rounded-2xl btn-tactile-emerald disabled:opacity-60 text-white font-display text-base font-bold inline-flex items-center justify-center gap-2 cursor-pointer tabular-nums"
                 >
                   <Tv className="w-4 h-4" />
                   <span>
-                    {adLoading === 'extra-life' ? 'Checking Ad…' : 'Watch Ad · +1 Life & Restart'}
+                    {adLoading === 'extra-life'
+                      ? 'Checking Ad…'
+                      : `Watch Ad (${nextAdStep}/${ADS_REQUIRED_FOR_EXTRA_LIFE}) · +1 Life & Restart`}
                   </span>
                 </button>
               )}
@@ -1952,25 +2078,57 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
               <Heart className="w-6 h-6" />
             </div>
             <h2 id="out-of-lives-title" className="font-display text-2xl font-bold theme-ink">
-              Out of Lives
+              Out of Lives (0/{MAX_STANDARD_LIVES})
             </h2>
             <p className="mt-1.5 text-sm theme-ink-secondary">
-              Wait for your next free life refill, watch a rewarded ad (+1 life per ad), or claim a shared life from friends.
+              Wait 30 minutes per life refill (up to {MAX_DAILY_LIFE_REFILLS}/day), or watch{' '}
+              {ADS_REQUIRED_FOR_EXTRA_LIFE} ads for +1 extra life.
             </p>
+            {needsLifeCountdown && (
+              <div className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[#FFE7EC] dark:bg-[#3A1E33] border border-[#F3BCC8] dark:border-[#6A3256] text-xs font-bold text-[#B82843] dark:text-[#FF8AA1] tabular-nums">
+                <Clock className="w-3.5 h-3.5" />
+                <span>
+                  Next life in {lifeCountdownText} · Daily refills: {lifeInfo.dailyRefillsUsed}/
+                  {MAX_DAILY_LIFE_REFILLS}
+                </span>
+              </div>
+            )}
+            <div className="mt-3 grid grid-cols-3 gap-1.5">
+              {Array.from({ length: ADS_REQUIRED_FOR_EXTRA_LIFE }, (_, i) => {
+                const done = i < lifeInfo.adWatchProgress;
+                return (
+                  <div
+                    key={i}
+                    className={`h-7 rounded-xl border text-[11px] font-display font-bold flex items-center justify-center gap-1 tabular-nums ${
+                      done
+                        ? 'bg-[#DCFCE7] dark:bg-[#143D38] border-[#22C55E] text-[#15803D] dark:text-[#5EEAD4]'
+                        : 'theme-surface-muted border theme-ink-secondary'
+                    }`}
+                  >
+                    {done ? <Check className="w-3.5 h-3.5" /> : <Tv className="w-3 h-3 opacity-75" />}
+                    <span>Ad {i + 1}</span>
+                  </div>
+                );
+              })}
+            </div>
             {adErrorMessage && (
               <p className="mt-2 text-xs font-semibold text-[#C93B22] dark:text-[#FF8A75]">
                 {adErrorMessage}
               </p>
             )}
-            <div className="mt-5 space-y-2.5">
+            <div className="mt-4 space-y-2.5">
               <button
                 type="button"
                 onClick={() => handleWatchRewardedAd('extra-life')}
                 disabled={Boolean(adLoading)}
-                className="w-full min-h-[48px] rounded-2xl btn-tactile-emerald disabled:opacity-60 text-white font-display text-base font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[48px] rounded-2xl btn-tactile-emerald disabled:opacity-60 text-white font-display text-base font-bold inline-flex items-center justify-center gap-2 cursor-pointer tabular-nums"
               >
                 <Tv className="w-4 h-4" />
-                <span>{adLoading === 'extra-life' ? 'Checking Ad…' : 'Watch Ad · +1 Life'}</span>
+                <span>
+                  {adLoading === 'extra-life'
+                    ? 'Checking Ad…'
+                    : `Watch Ad (${nextAdStep}/${ADS_REQUIRED_FOR_EXTRA_LIFE}) · +1 Life`}
+                </span>
               </button>
               <button
                 type="button"
@@ -1992,7 +2150,7 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
         </div>
       )}
 
-      {/* Fast Winning Celebration Confetti & 3-Star Score Breakdown Modal */}
+      {/* Fast Winning Celebration Confetti & 3-Star Live 5-Digit Score Breakdown Modal */}
       {victoryInfo && (
         <>
           <VictoryConfetti
@@ -2019,7 +2177,12 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
 
               <div className="relative flex items-center justify-center gap-2.5 mb-2 pt-1">
                 {[1, 2, 3].map((s) => {
-                  const earned = s <= victoryInfo.breakdown.stars;
+                  const earned =
+                    s === 1
+                      ? victoryInfo.breakdown.completeStar
+                      : s === 2
+                      ? victoryInfo.breakdown.timeBalanceStar
+                      : victoryInfo.breakdown.movesBalanceStar;
                   return (
                     <Star
                       key={s}
@@ -2047,48 +2210,81 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
                 {isDaily ? 'Daily Clear!' : `Level ${levelId} Clear!`}
               </h2>
 
-              <div className="relative mt-3.5 rounded-2xl theme-surface-muted border p-3 text-left space-y-1.5 text-xs tabular-nums">
+              {/* Live 5-Digit Score Banner */}
+              <div className="relative mt-2.5 rounded-2xl bg-gradient-to-r from-[#EAF7EF] via-[#F3FBF6] to-[#E6F4EC] dark:from-[#12332F] dark:via-[#153D37] dark:to-[#112E2A] border border-[#2E8555]/45 dark:border-[#2BD4C5]/45 px-3 py-2 flex items-center justify-between tabular-nums">
+                <div className="text-left">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#1D633B] dark:text-[#5EEAD4]">
+                    {animatedVictory && !animatedVictory.done
+                      ? 'Converting Time & Moves…'
+                      : 'Final 5-Digit Score'}
+                  </div>
+                  <div className="text-[11px] font-semibold theme-ink-secondary">
+                    1★ Complete · 2★ Time · 3★ Moves
+                  </div>
+                </div>
+                <div className="font-display text-2xl font-black tracking-wider text-[#1D633B] dark:text-[#5EEAD4] tabular-nums">
+                  {String(animatedVictory ? animatedVictory.totalScore : victoryInfo.breakdown.totalScore).padStart(
+                    5,
+                    '0'
+                  )}
+                </div>
+              </div>
+
+              <div className="relative mt-2.5 rounded-2xl theme-surface-muted border p-3 text-left space-y-1.5 text-xs tabular-nums">
+                {/* Star 1: Level Complete */}
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-semibold theme-ink">
                     <Star className="w-3.5 h-3.5 text-[#E8A317] fill-[#F5BC38]" />
-                    Level Complete
+                    <span>1★ Level Complete</span>
                   </span>
-                  <span className="font-bold theme-ink">+{String(victoryInfo.breakdown.baseScore).padStart(5, '0')}</span>
+                  <span className="font-bold theme-ink">
+                    +{String(animatedVictory ? animatedVictory.baseScore : victoryInfo.breakdown.baseScore).padStart(5, '0')}
+                  </span>
                 </div>
 
+                {/* Star 2: Time Remain -> Converts to Score */}
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-semibold theme-ink">
                     <Star
                       className={`w-3.5 h-3.5 ${
-                        victoryInfo.breakdown.moveEfficiencyStar
+                        victoryInfo.breakdown.timeBalanceStar
                           ? 'text-[#E8A317] fill-[#F5BC38]'
                           : 'text-[#B5A996] dark:text-[#3A5B73]'
                       }`}
                     />
-                    Move Efficiency ({victoryInfo.breakdown.movesUsed}/{victoryInfo.breakdown.moveTarget} par)
+                    <span>
+                      2★ Time Remain (
+                      {animatedVictory && !animatedVictory.done
+                        ? `${animatedVictory.remTime}s → pts`
+                        : `${victoryInfo.breakdown.remainingTimeSec}s left`}
+                      )
+                    </span>
                   </span>
                   <span className="font-bold theme-ink">
-                    {victoryInfo.breakdown.moveEfficiencyStar
-                      ? `+${String(victoryInfo.breakdown.movesScore).padStart(5, '0')}`
-                      : 'Missed'}
+                    +{String(animatedVictory ? animatedVictory.timeScore : victoryInfo.breakdown.timeScore).padStart(5, '0')}
                   </span>
                 </div>
 
+                {/* Star 3: Move Remain -> Converts to Score */}
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-semibold theme-ink">
                     <Star
                       className={`w-3.5 h-3.5 ${
-                        victoryInfo.breakdown.speedStar
+                        victoryInfo.breakdown.movesBalanceStar
                           ? 'text-[#E8A317] fill-[#F5BC38]'
                           : 'text-[#B5A996] dark:text-[#3A5B73]'
                       }`}
                     />
-                    Speed ({formatSeconds(victoryInfo.timeTakenSec)}/{formatSeconds(victoryInfo.breakdown.speedTargetSec)})
+                    <span>
+                      3★ Move Remain (
+                      {animatedVictory && !animatedVictory.done
+                        ? `${animatedVictory.remMoves} → pts`
+                        : `${victoryInfo.breakdown.remainingMoves} left`}
+                      )
+                    </span>
                   </span>
                   <span className="font-bold theme-ink">
-                    {victoryInfo.breakdown.speedStar
-                      ? `+${String(victoryInfo.breakdown.timeScore).padStart(5, '0')}`
-                      : 'Missed'}
+                    +{String(animatedVictory ? animatedVictory.movesScore : victoryInfo.breakdown.movesScore).padStart(5, '0')}
                   </span>
                 </div>
 
@@ -2107,9 +2303,9 @@ export const PuzzleScreen: React.FC<PuzzleScreenProps> = ({
                 )}
 
                 <div className="pt-1.5 mt-1 border-t theme-border flex items-center justify-between font-display text-sm font-bold">
-                  <span className="theme-ink">Level Score</span>
+                  <span className="theme-ink">Total Score (5 Digits)</span>
                   <span className="text-[#2E8555] dark:text-[#5EEAD4]">
-                    {String(victoryInfo.breakdown.totalScore).padStart(5, '0')} pts
+                    {String(animatedVictory ? animatedVictory.totalScore : victoryInfo.breakdown.totalScore).padStart(5, '0')} pts
                   </span>
                 </div>
               </div>

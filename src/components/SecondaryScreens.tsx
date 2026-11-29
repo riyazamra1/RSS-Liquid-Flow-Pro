@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Award,
   CalendarDays,
   Check,
+  Clock,
   Coins,
   Crown,
   Flame,
@@ -40,9 +41,12 @@ import {
   calculateStreakReward,
   DAILY_MISSIONS_DEFINITIONS,
   DAILY_REWARD_SCHEDULE,
+  formatCountdownHMS,
+  formatDateKey,
   getDailyLoginStatus,
   getDailySpinStatus,
   getFriendDailyQuota,
+  getMsUntilNextDailySpinReset,
   getOffsetDateKey,
   getStarRankInfo,
   getTotalStars,
@@ -60,6 +64,13 @@ import {
   PlantIllustration,
 } from './SceneryArtwork';
 import { SocialAchievementsPanel } from './SocialAchievementsPanel';
+import { MasteryCrestSvg } from './MasteryCelebrationModal';
+import {
+  getMasteryMilestone,
+  getMasteryProgressSummary,
+  LEVELS_PER_MASTERY,
+  MasteryMilestone,
+} from '../utils/masteryLevels';
 
 /* ============================================================================
  * GARDEN SCREEN
@@ -152,12 +163,22 @@ export const RewardsScreen: React.FC<{
   const [addingFriend, setAddingFriend] = useState(false);
   const [friendName, setFriendName] = useState('');
   const [friendLevel, setFriendLevel] = useState(String(Math.max(1, progress.currentLevel)));
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
-  const dailyStatus = getDailyLoginStatus(progress, referenceDateKey);
-  const dailySpinStatus = getDailySpinStatus(progress, referenceDateKey);
+  useEffect(() => {
+    const tick = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(tick);
+  }, []);
+
+  const liveDateKey = formatDateKey(new Date(nowMs)) || referenceDateKey;
+  const dailyStatus = getDailyLoginStatus(progress, liveDateKey);
+  const dailySpinStatus = getDailySpinStatus(progress, liveDateKey);
   const freeSpinReady = dailySpinStatus.canSpinToday;
-  const dailyClearedToday = Boolean(progress.dailyClears[referenceDateKey]);
-  const missionsState = normalizeDailyMissions(progress.dailyMissions, referenceDateKey);
+  const spinRespinCountdown = formatCountdownHMS(getMsUntilNextDailySpinReset(nowMs));
+  const dailyClearedToday = Boolean(progress.dailyClears[liveDateKey]);
+  const missionsState = normalizeDailyMissions(progress.dailyMissions, liveDateKey);
   const xpInfo = getXpLevelInfo(progress.xp);
 
   const completedMissionsCount = DAILY_MISSIONS_DEFINITIONS.filter(
@@ -272,10 +293,10 @@ export const RewardsScreen: React.FC<{
 
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-bold tabular-nums">
-              <span className={freeSpinReady ? 'text-[#247243] dark:text-[#5EEAD4]' : 'theme-ink-secondary'}>
+              <span className={freeSpinReady ? 'text-[#247243] dark:text-[#5EEAD4]' : 'text-[#E55A3C] dark:text-[#2BD4C5]'}>
                 {freeSpinReady
-                  ? `${dailySpinStatus.remainingToday} of ${dailySpinStatus.maxDailySpins} Daily Spins Left`
-                  : `Daily Limit Reached (${dailySpinStatus.usedToday}/${dailySpinStatus.maxDailySpins}) · Come Back Tomorrow`}
+                  ? `${dailySpinStatus.remainingToday} of ${dailySpinStatus.maxDailySpins} Daily Spins Left · Resets in ${spinRespinCountdown}`
+                  : `Daily Limit Reached (${dailySpinStatus.usedToday}/${dailySpinStatus.maxDailySpins}) · Respin in ${spinRespinCountdown}`}
               </span>
               {progress.spinWheel?.totalSpins > 0 && (
                 <>
@@ -297,17 +318,17 @@ export const RewardsScreen: React.FC<{
         <button
           type="button"
           onClick={onOpenWheel}
-          className={`min-h-[48px] px-5 py-2.5 rounded-2xl font-display text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`min-h-[48px] px-5 py-2.5 rounded-2xl font-display text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
             freeSpinReady
               ? 'btn-tactile-emerald text-white'
               : 'theme-surface-muted border theme-ink-secondary'
           }`}
         >
-          <Gift className="w-4 h-4" />
+          {freeSpinReady ? <Gift className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
           <span>
             {freeSpinReady
               ? `Spin Now (${dailySpinStatus.remainingToday}/${dailySpinStatus.maxDailySpins})`
-              : 'Limit Reached (3/3)'}
+              : `Respin in ${spinRespinCountdown}`}
           </span>
         </button>
       </section>
@@ -963,6 +984,7 @@ export const ProfileScreen: React.FC<{
   onClaimSocialBadge: (badgeId: string) => void;
   onOpenFriends?: () => void;
   onShare?: () => void;
+  onPreviewMastery?: (milestone: MasteryMilestone) => void;
 }> = ({
   progress,
   signedInEmail,
@@ -973,11 +995,13 @@ export const ProfileScreen: React.FC<{
   onClaimSocialBadge,
   onOpenFriends,
   onShare,
+  onPreviewMastery,
 }) => {
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(progress.playerName);
   const totalStars = getTotalStars(progress);
   const starRank = getStarRankInfo(totalStars);
+  const masterySummary = getMasteryProgressSummary(progress.levelsCleared);
   const platform = detectRuntimePlatform();
 
   const starValues = Object.values(progress.levelStars).map((v) => Number(v) || 0);
@@ -1006,7 +1030,7 @@ export const ProfileScreen: React.FC<{
       <div className="rounded-3xl theme-surface-glass backdrop-blur-md border p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <img
-            src="/logo.png"
+            src="./logo.png"
             alt="RSS Liquid Flow"
             className="w-16 h-16 object-contain shrink-0 drop-shadow-sm"
           />
@@ -1205,6 +1229,106 @@ export const ProfileScreen: React.FC<{
               );
             })}
           </div>
+        </div>
+      </section>
+
+      {/* Mastery Level Progression & Milestone Badges (Every 10 Levels Cleared) */}
+      <section
+        aria-label="Mastery Levels"
+        className="rounded-3xl theme-surface-glass backdrop-blur-md border p-5 shadow-[0_12px_30px_-16px_rgba(24,18,12,0.22)] space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold text-[#247243] dark:text-[#5EEAD4] tabular-nums">
+              {masterySummary.currentMilestone
+                ? `Mastery Level ${masterySummary.currentMasteryLevel} · Rank ${masterySummary.currentMilestone.romanNumeral}`
+                : `Next Milestone · ${LEVELS_PER_MASTERY} Levels Cleared`}
+            </p>
+            <h2 className="mt-0.5 font-display text-xl font-bold theme-ink">
+              {masterySummary.currentMilestone
+                ? masterySummary.currentMilestone.title
+                : 'Mastery Level Badges'}
+            </h2>
+            <p className="mt-0.5 text-xs theme-ink-secondary tabular-nums">
+              Unlock a new celebratory Mastery Crest every {LEVELS_PER_MASTERY} levels cleared ·{' '}
+              {masterySummary.levelsRemaining}{' '}
+              {masterySummary.levelsRemaining === 1 ? 'level' : 'levels'} to{' '}
+              {masterySummary.nextMilestone.title}
+            </p>
+          </div>
+
+          {onPreviewMastery && (
+            <button
+              type="button"
+              onClick={() =>
+                onPreviewMastery(
+                  masterySummary.currentMilestone ?? masterySummary.nextMilestone
+                )
+              }
+              className="min-h-[42px] px-4 py-2 rounded-2xl theme-surface-muted border font-display text-xs sm:text-sm font-bold theme-ink inline-flex items-center justify-center gap-2 cursor-pointer hover:opacity-90 whitespace-nowrap shrink-0"
+            >
+              <Award className="w-4 h-4 text-[#E55A3C] dark:text-[#2BD4C5]" />
+              <span>
+                {masterySummary.currentMilestone ? 'Replay Crest Reveal' : 'Preview Badge Reveal'}
+              </span>
+            </button>
+          )}
+        </div>
+
+        {/* 10-Level Milestone Progress Bar */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-xs font-semibold theme-ink-secondary tabular-nums">
+            <span>
+              Progress to Mastery Level {masterySummary.nextMilestone.masteryLevel} (
+              {masterySummary.nextMilestone.title})
+            </span>
+            <span className="font-bold theme-ink">
+              {masterySummary.levelsIntoTier} / {LEVELS_PER_MASTERY} levels
+            </span>
+          </div>
+          <div className="h-2.5 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#2BD4C5] via-[#10B981] to-[#F5BC38] transition-all duration-300"
+              style={{ width: `${Math.max(4, masterySummary.progressPct)}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Crest Gallery */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+          {Array.from(
+            { length: Math.max(4, masterySummary.currentMasteryLevel + 1) },
+            (_, idx) => {
+              const tierNum = idx + 1;
+              const milestone = getMasteryMilestone(tierNum);
+              const unlocked = masterySummary.currentMasteryLevel >= tierNum;
+              return (
+                <button
+                  key={tierNum}
+                  type="button"
+                  onClick={() => onPreviewMastery?.(milestone)}
+                  aria-label={`${milestone.title} — Mastery Level ${tierNum} (${milestone.levelsRequired} levels)${unlocked ? ', unlocked, replay badge reveal' : ', locked, preview badge reveal'}`}
+                  className={`group rounded-2xl border p-3 text-center flex flex-col items-center justify-between gap-2 transition-transform cursor-pointer hover:-translate-y-0.5 ${
+                    unlocked
+                      ? 'theme-surface border-[#E8C56E] dark:border-[#2B648E] shadow-xs'
+                      : 'theme-surface-muted opacity-75 hover:opacity-95'
+                  }`}
+                >
+                  <div className={`transition-transform duration-200 group-hover:scale-105 ${unlocked ? '' : 'grayscale opacity-70'}`}>
+                    <MasteryCrestSvg milestone={milestone} size={68} shimmerActive={false} />
+                  </div>
+                  <div className="min-w-0 w-full">
+                    <div className="font-display text-xs font-bold theme-ink truncate">
+                      {milestone.title}
+                    </div>
+                    <div className="mt-0.5 text-[11px] theme-ink-secondary tabular-nums">
+                      {milestone.levelsRequired} Lv · {unlocked ? 'Unlocked' : 'Locked'}
+                    </div>
+                  </div>
+                </button>
+              );
+            }
+          )}
         </div>
       </section>
 

@@ -2,20 +2,37 @@ import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import express, { Request, Response } from 'express';
+import express from 'express';
+import type { Request, Response } from 'express';
 
+const WORKSPACE_ROOT = path.resolve(process.cwd());
+const DIST_DIR = path.resolve(WORKSPACE_ROOT, 'dist');
 const PORT = Number(process.env.PORT) || 3000;
-const IS_PROD = process.env.NODE_ENV === 'production';
+const IS_PROD =
+  process.env.NODE_ENV === 'production' ||
+  (Boolean(process.env.K_SERVICE) && fs.existsSync(DIST_DIR));
 
-// Ephemeral in-memory fallback when AUTH_TOKEN_SECRET is not set
+// Ephemeral in-memory fallback when AUTH_TOKEN_SECRET / DATA_ENCRYPTION_KEY is not set
 const SERVER_SECRET =
   process.env.AUTH_TOKEN_SECRET && process.env.AUTH_TOKEN_SECRET.trim().length >= 16
     ? process.env.AUTH_TOKEN_SECRET.trim()
     : crypto.randomBytes(32).toString('hex');
 
-const WORKSPACE_ROOT = path.resolve(process.cwd());
+const DATA_ENCRYPTION_KEY = crypto
+  .createHash('sha256')
+  .update(
+    `rss-accounts-at-rest:${
+      process.env.DATA_ENCRYPTION_KEY && process.env.DATA_ENCRYPTION_KEY.trim().length >= 16
+        ? process.env.DATA_ENCRYPTION_KEY.trim()
+        : SERVER_SECRET
+    }`
+  )
+  .digest();
+
 const DATA_DIR = path.resolve(WORKSPACE_ROOT, '.data');
-const ACCOUNTS_FILE = path.resolve(DATA_DIR, 'accounts.json');
+const ENCRYPTED_ACCOUNTS_FILE = path.resolve(DATA_DIR, 'accounts.enc');
+const LEGACY_ACCOUNTS_FILE = path.resolve(DATA_DIR, 'accounts.json');
+let memoryAccountsFallback: Record<string, ServerAccountRecord> = {};
 
 interface ServerAccountRecord {
   email: string;
@@ -81,27 +98,115 @@ function ensureDataDir(): void {
   }
 }
 
+function encryptAccountPayload(plainJson: string): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', DATA_ENCRYPTION_KEY, iv);
+  const ciphertext = Buffer.concat([cipher.update(plainJson, 'utf8'), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return JSON.stringify({
+    v: 1,
+    alg: 'aes-256-gcm',
+    iv: iv.toString('base64'),
+    tag: authTag.toString('base64'),
+    data: ciphertext.toString('base64'),
+  });
+}
+
+function decryptAccountPayload(raw: string): Record<string, ServerAccountRecord> | null {
+  try {
+    const envelope = JSON.parse(raw) as {
+      v?: number;
+      alg?: string;
+      iv?: string;
+      tag?: string;
+      data?: string;
+    };
+    if (
+      envelope.v !== 1 ||
+      envelope.alg !== 'aes-256-gcm' ||
+      typeof envelope.iv !== 'string' ||
+      typeof envelope.tag !== 'string' ||
+      typeof envelope.data !== 'string'
+    ) {
+      return null;
+    }
+    const decipher = crypto.createDecipheriv(
+      'aes-256-gcm',
+      DATA_ENCRYPTION_KEY,
+      Buffer.from(envelope.iv, 'base64')
+    );
+    decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'));
+    const plaintext = Buffer.concat([
+      decipher.update(Buffer.from(envelope.data, 'base64')),
+      decipher.final(),
+    ]).toString('utf8');
+    const parsed = JSON.parse(plaintext);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, ServerAccountRecord>) : null;
+  } catch {
+    return null;
+  }
+}
+
 function loadAccounts(): Record<string, ServerAccountRecord> {
   try {
     ensureDataDir();
-    if (!ACCOUNTS_FILE.startsWith(DATA_DIR + path.sep) || !fs.existsSync(ACCOUNTS_FILE)) {
-      return {};
+    if (
+      ENCRYPTED_ACCOUNTS_FILE.startsWith(DATA_DIR + path.sep) &&
+      fs.existsSync(ENCRYPTED_ACCOUNTS_FILE)
+    ) {
+      const decrypted = decryptAccountPayload(fs.readFileSync(ENCRYPTED_ACCOUNTS_FILE, 'utf8'));
+      if (decrypted) {
+        memoryAccountsFallback = decrypted;
+        return decrypted;
+      }
     }
-    const parsed = JSON.parse(fs.readFileSync(ACCOUNTS_FILE, 'utf-8'));
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    // Migrate legacy plaintext accounts.json into AES-256-GCM encrypted store and remove plaintext file
+    if (
+      LEGACY_ACCOUNTS_FILE.startsWith(DATA_DIR + path.sep) &&
+      fs.existsSync(LEGACY_ACCOUNTS_FILE)
+    ) {
+      const parsed = JSON.parse(fs.readFileSync(LEGACY_ACCOUNTS_FILE, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        const migrated = parsed as Record<string, ServerAccountRecord>;
+        saveAccounts(migrated);
+        try {
+          fs.unlinkSync(LEGACY_ACCOUNTS_FILE);
+        } catch {
+          // Ignore unlink failure on read-only FS
+        }
+        return migrated;
+      }
+    }
+    return { ...memoryAccountsFallback };
   } catch {
-    return {};
+    return { ...memoryAccountsFallback };
   }
 }
 
 function saveAccounts(accounts: Record<string, ServerAccountRecord>): void {
-  ensureDataDir();
-  if (!ACCOUNTS_FILE.startsWith(DATA_DIR + path.sep)) {
-    throw new Error('Invalid accounts storage path');
+  memoryAccountsFallback = { ...accounts };
+  try {
+    ensureDataDir();
+    if (!ENCRYPTED_ACCOUNTS_FILE.startsWith(DATA_DIR + path.sep)) {
+      return;
+    }
+    const encrypted = encryptAccountPayload(JSON.stringify(accounts));
+    const tmpFile = path.resolve(DATA_DIR, `accounts.${crypto.randomBytes(6).toString('hex')}.tmp`);
+    fs.writeFileSync(tmpFile, encrypted, { mode: 0o600 });
+    fs.renameSync(tmpFile, ENCRYPTED_ACCOUNTS_FILE);
+    if (
+      LEGACY_ACCOUNTS_FILE.startsWith(DATA_DIR + path.sep) &&
+      fs.existsSync(LEGACY_ACCOUNTS_FILE)
+    ) {
+      try {
+        fs.unlinkSync(LEGACY_ACCOUNTS_FILE);
+      } catch {
+        // Ignore cleanup failure
+      }
+    }
+  } catch {
+    // Keep in-memory account state when filesystem is read-only
   }
-  const tmpFile = path.resolve(DATA_DIR, `accounts.${crypto.randomBytes(6).toString('hex')}.tmp`);
-  fs.writeFileSync(tmpFile, JSON.stringify(accounts, null, 2), { mode: 0o600 });
-  fs.renameSync(tmpFile, ACCOUNTS_FILE);
 }
 
 function hashPassword(password: string): string {
@@ -201,14 +306,16 @@ function loadInlineEmailLogoAttachment(): ResendAttachment | null {
   }
   const publicDir = path.resolve(WORKSPACE_ROOT, 'public');
   const candidates = [
-    path.resolve(publicDir, 'pwa-192x192.png'),
-    path.resolve(publicDir, 'logo.png'),
+    { dir: publicDir, file: path.resolve(publicDir, 'pwa-192x192.png') },
+    { dir: publicDir, file: path.resolve(publicDir, 'logo.png') },
+    { dir: DIST_DIR, file: path.resolve(DIST_DIR, 'pwa-192x192.png') },
+    { dir: DIST_DIR, file: path.resolve(DIST_DIR, 'logo.png') },
   ];
-  for (const filePath of candidates) {
-    if (!filePath.startsWith(publicDir + path.sep)) continue;
+  for (const { dir, file } of candidates) {
+    if (!file.startsWith(dir + path.sep)) continue;
     try {
-      if (fs.existsSync(filePath)) {
-        const base64 = fs.readFileSync(filePath).toString('base64');
+      if (fs.existsSync(file)) {
+        const base64 = fs.readFileSync(file).toString('base64');
         cachedInlineLogoAttachment = {
           filename: 'rss-liquid-flow-logo.png',
           content: base64,
@@ -479,6 +586,12 @@ function checkRateLimit(key: string): boolean {
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
+  app.use((_req: Request, res: Response, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
   app.use(express.json({ limit: '32kb' }));
 
   // Check whether real email OTP delivery is configured (no secrets returned)
@@ -747,6 +860,11 @@ async function startServer() {
     res.json({ ok: true, lastLevel: account.lastLevel });
   });
 
+  // Explicit redirect for /games/liquid_flow without trailing slash
+  app.get('/games/liquid_flow', (_req: Request, res: Response) => {
+    res.redirect(301, '/games/liquid_flow/');
+  });
+
   // Mount Vite middleware in dev, or serve static dist in production
   if (!IS_PROD) {
     // HMR is disabled in this runtime: serve a lightweight WebSocket-free /@vite/client
@@ -805,6 +923,7 @@ export class ErrorOverlay extends HTMLElement {}
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(WORKSPACE_ROOT, 'dist');
+    app.use('/games/liquid_flow', express.static(distDir));
     app.use(express.static(distDir));
     app.get('*', (req: Request, res: Response) => {
       if (req.path.startsWith('/api/')) {

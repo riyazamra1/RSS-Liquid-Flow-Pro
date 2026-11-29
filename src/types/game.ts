@@ -9,6 +9,9 @@ export type AppThemeId = 'botanical' | 'midnight' | 'sunset' | 'neon' | 'sakura'
 export interface LifeState {
   count: number;
   lastRefillAt: number;
+  dailyRefillDate?: string; // YYYY-MM-DD for 20/day free refill quota
+  dailyRefillsUsed?: number; // 0..20 free refills granted today
+  adWatchProgress?: number; // 0..2 ads watched toward +1 life (3 ads = 1 life)
 }
 
 export interface DailyLoginRecord {

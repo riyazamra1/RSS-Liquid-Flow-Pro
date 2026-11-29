@@ -3,7 +3,10 @@ import { Clock, Coins, Gift, RotateCw, Sparkles, X } from 'lucide-react';
 import { PlayerProgress, SpinWheelSegment } from '../types/game';
 import { soundFx } from '../utils/sound';
 import {
+  formatCountdownHMS,
+  formatDateKey,
   getDailySpinStatus,
+  getMsUntilNextDailySpinReset,
   pickWeightedSpinSegment,
   SPIN_WHEEL_SEGMENTS,
 } from '../utils/storage';
@@ -45,6 +48,7 @@ export const SpinWheelModal: React.FC<SpinWheelModalProps> = ({
   const [rotation, setRotation] = useState(0);
   const [isSpinning, setIsSpinning] = useState(false);
   const [lastResult, setLastResult] = useState<SpinWheelSegment | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -54,8 +58,14 @@ export const SpinWheelModal: React.FC<SpinWheelModalProps> = ({
         window.clearTimeout(timerRef.current);
         timerRef.current = null;
       }
+      return;
     }
+    setNowMs(Date.now());
+    const tick = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
     return () => {
+      window.clearInterval(tick);
       if (timerRef.current) {
         window.clearTimeout(timerRef.current);
         timerRef.current = null;
@@ -65,8 +75,11 @@ export const SpinWheelModal: React.FC<SpinWheelModalProps> = ({
 
   if (!open) return null;
 
-  const spinStatus = getDailySpinStatus(progress, referenceDateKey);
+  const liveDateKey = formatDateKey(new Date(nowMs)) || referenceDateKey;
+  const spinStatus = getDailySpinStatus(progress, liveDateKey);
   const canSpin = !isSpinning && spinStatus.canSpinToday;
+  const msUntilRespin = getMsUntilNextDailySpinReset(nowMs);
+  const respinCountdown = formatCountdownHMS(msUntilRespin);
 
   const sliceAngle = 360 / SPIN_WHEEL_SEGMENTS.length;
 
@@ -120,10 +133,10 @@ export const SpinWheelModal: React.FC<SpinWheelModalProps> = ({
             <h2 id="spin-wheel-title" className="font-display text-2xl font-bold theme-ink leading-tight">
               Prize Wheel
             </h2>
-            <p className="text-xs theme-ink-secondary mt-0.5">
+            <p className="text-xs theme-ink-secondary mt-0.5 tabular-nums">
               {spinStatus.canSpinToday
                 ? 'Up to 3 daily spins for coins, bonus lives, or luck.'
-                : 'No more spin chances today. Come back tomorrow for 3 fresh spins.'}
+                : `Daily limit reached. 3 fresh spins unlock in ${respinCountdown}.`}
             </p>
           </div>
 
@@ -138,27 +151,46 @@ export const SpinWheelModal: React.FC<SpinWheelModalProps> = ({
           </button>
         </div>
 
-        {/* Daily Limit Progress Bar (3 Spins Only) */}
-        <div className="mt-3.5 flex items-center justify-between gap-3 rounded-2xl theme-surface-muted border px-3.5 py-2.5 text-xs tabular-nums">
-          <span className="font-semibold theme-ink">Daily Spin Allowance</span>
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1" aria-hidden="true">
-              {Array.from({ length: spinStatus.maxDailySpins }, (_, idx) => {
-                const available = idx < spinStatus.remainingToday;
-                return (
-                  <span
-                    key={idx}
-                    className={`w-4 h-2 rounded-full transition-colors ${
-                      available
-                        ? 'bg-[#2E8555] dark:bg-[#2BD4C5]'
-                        : 'bg-black/15 dark:bg-white/15'
-                    }`}
-                  />
-                );
-              })}
+        {/* Daily Limit Progress Bar + Live Respin Timer */}
+        <div className="mt-3.5 rounded-2xl theme-surface-muted border px-3.5 py-2.5 text-xs tabular-nums space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <span className="font-semibold theme-ink">Daily Spin Allowance</span>
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1" aria-hidden="true">
+                {Array.from({ length: spinStatus.maxDailySpins }, (_, idx) => {
+                  const available = idx < spinStatus.remainingToday;
+                  return (
+                    <span
+                      key={idx}
+                      className={`w-4 h-2 rounded-full transition-colors ${
+                        available
+                          ? 'bg-[#2E8555] dark:bg-[#2BD4C5]'
+                          : 'bg-black/15 dark:bg-white/15'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+              <span className="font-bold theme-ink">
+                {spinStatus.remainingToday}/{spinStatus.maxDailySpins}
+              </span>
             </div>
-            <span className="font-bold theme-ink">
-              {spinStatus.remainingToday}/{spinStatus.maxDailySpins}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-1.5 border-t theme-border">
+            <span className="inline-flex items-center gap-1.5 font-medium theme-ink-secondary">
+              <Clock className="w-3.5 h-3.5 text-[#E55A3C] dark:text-[#2BD4C5]" />
+              <span>{spinStatus.canSpinToday ? 'Daily Reset In' : 'Next Respin In'}</span>
+            </span>
+            <span
+              aria-live="off"
+              className={`font-display font-bold tracking-wider ${
+                spinStatus.canSpinToday
+                  ? 'theme-ink'
+                  : 'text-[#E55A3C] dark:text-[#2BD4C5]'
+              }`}
+            >
+              {respinCountdown}
             </span>
           </div>
         </div>
@@ -314,13 +346,35 @@ export const SpinWheelModal: React.FC<SpinWheelModalProps> = ({
           </div>
         )}
 
+        {/* Prominent Respin Countdown Panel when Daily Spins Are Exhausted */}
+        {!spinStatus.canSpinToday && !isSpinning && (
+          <div className="mt-4 rounded-2xl border border-[#F3BCA8] dark:border-[#245A76] bg-[#FFF5EF] dark:bg-[#10293E] px-4 py-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-[#FFE5D9] dark:bg-[#173B57] text-[#E55A3C] dark:text-[#2BD4C5] flex items-center justify-center shrink-0">
+                <Clock className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#B84327] dark:text-[#7DD3FC]">
+                  Next Respin Countdown
+                </p>
+                <p className="text-xs theme-ink-secondary truncate">
+                  3 fresh daily spins unlock at midnight
+                </p>
+              </div>
+            </div>
+            <div className="font-display text-lg font-extrabold text-[#B84327] dark:text-[#5EEAD4] tabular-nums tracking-wider shrink-0">
+              {respinCountdown}
+            </div>
+          </div>
+        )}
+
         {/* Primary Action Button (Strict 3/day Limit — No Paid Extra Spins) */}
         <div className="mt-4 flex flex-col gap-2">
           <button
             type="button"
             onClick={handleSpin}
             disabled={!canSpin}
-            className={`w-full min-h-[48px] rounded-2xl font-display text-base font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+            className={`w-full min-h-[48px] rounded-2xl font-display text-base font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed tabular-nums ${
               spinStatus.canSpinToday
                 ? 'btn-tactile-emerald text-white'
                 : 'theme-surface-muted border theme-ink-secondary'
@@ -341,7 +395,7 @@ export const SpinWheelModal: React.FC<SpinWheelModalProps> = ({
             ) : (
               <>
                 <Clock className="w-4 h-4" />
-                <span>No More Spins Today · Limit 3/3</span>
+                <span>Respin in {respinCountdown}</span>
               </>
             )}
           </button>

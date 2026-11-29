@@ -1,8 +1,8 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Award, ChevronDown, ChevronUp, Compass, Flame, Play, Sparkles, Star, Trophy, ArrowRight, BookOpen } from 'lucide-react';
+import { Award, ChevronDown, ChevronUp, Compass, Flame, Play, Sparkles, Star, Trophy, ArrowRight, BookOpen, Target, CheckCircle2 } from 'lucide-react';
 import { PlayerProgress } from '../types/game';
 import { getWorldForLevel, WORLDS } from '../utils/levelGenerator';
-import { getOffsetDateKey, getStarRankInfo, getTotalStars } from '../utils/storage';
+import { getOffsetDateKey, getStarRankInfo, getTotalStars, normalizeDailyMissions, DAILY_MISSIONS_DEFINITIONS } from '../utils/storage';
 import { FriendsLeaderboard } from './FriendsLeaderboard';
 import { LevelJourneyMap } from './LevelJourneyMap';
 import { WorldChapterScenery } from './SceneryArtwork';
@@ -107,6 +107,25 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     progress.levelStars,
     progress.perfectLevels,
   ]);
+
+  const missionsState = useMemo(
+    () => normalizeDailyMissions(progress.dailyMissions, referenceDateKey),
+    [progress.dailyMissions, referenceDateKey]
+  );
+
+  const dailyMissionStats = useMemo(() => {
+    let completed = 0;
+    const total = DAILY_MISSIONS_DEFINITIONS.length;
+    DAILY_MISSIONS_DEFINITIONS.forEach((m) => {
+      const val = missionsState[m.metric] || 0;
+      if (val >= m.target) completed += 1;
+    });
+    return {
+      completed,
+      total,
+      pct: Math.round((completed / Math.max(1, total)) * 100),
+    };
+  }, [missionsState]);
 
   const handleJumpToLevel = (lv: number) => {
     onEnsureVisibleLevel?.(lv);
@@ -219,6 +238,63 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         </div>
 
         <aside className="lg:col-span-4 space-y-6 lg:sticky lg:top-20">
+          {/* Daily Missions Progress Card */}
+          <section
+            aria-label="Daily Missions Progress"
+            className="rounded-3xl theme-surface-glass backdrop-blur-xl border theme-border p-6 shadow-xl space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Target className="w-5 h-5 text-[#2BD4C5]" />
+                <h3 className="font-display text-lg font-bold theme-ink">Daily Missions</h3>
+              </div>
+              <span className="text-xs font-bold theme-ink-secondary tabular-nums">
+                {dailyMissionStats.completed}/{dailyMissionStats.total} Completed
+              </span>
+            </div>
+
+            <div className="w-full h-2.5 rounded-full bg-black/10 dark:bg-white/15 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#2BD4C5] via-[#38BDF8] to-[#2E8555] transition-all duration-700 ease-out"
+                style={{ width: `${dailyMissionStats.pct}%` }}
+              />
+            </div>
+
+            <div className="space-y-2.5 pt-1">
+              {DAILY_MISSIONS_DEFINITIONS.map((m) => {
+                const currentVal = missionsState[m.metric] || 0;
+                const done = currentVal >= m.target;
+                const currentProgressPct = Math.min(100, Math.round((currentVal / m.target) * 100));
+                return (
+                  <div
+                    key={m.id}
+                    className={`rounded-2xl theme-surface-muted border p-2.5 text-xs space-y-1 transition-transform ${
+                      done ? 'animate-mission-pop' : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold theme-ink flex items-center gap-1.5 truncate">
+                        {done ? <CheckCircle2 className="w-3.5 h-3.5 text-[#2E8555] shrink-0" /> : null}
+                        <span className="truncate">{m.title}</span>
+                      </span>
+                      <span className="font-bold theme-ink-secondary tabular-nums shrink-0">
+                        {Math.min(currentVal, m.target)}/{m.target}
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-black/10 dark:bg-white/15 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-700 ease-out ${
+                          done ? 'bg-[#2E8555]' : 'bg-[#2BD4C5]'
+                        }`}
+                        style={{ width: `${currentProgressPct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
           {/* Chapter Progress Summary Card */}
           <section
             aria-label="Chapter Summary"

@@ -579,6 +579,72 @@
 .animate-unlock-pop { animation: unlock-pop 360ms cubic-bezier(0.16, 1, 0.3, 1) both; }
 .animate-best-time-toast { animation: best-time-toast-slide 360ms cubic-bezier(0.16, 1, 0.3, 1) both; }
 
+@keyframes streak-flame-flicker {
+  0%, 100% { transform: scaleY(1) scaleX(1) rotate(0deg); }
+  25% { transform: scaleY(1.09) scaleX(0.95) rotate(-3deg); }
+  50% { transform: scaleY(0.96) scaleX(1.04) rotate(2.5deg); }
+  75% { transform: scaleY(1.07) scaleX(0.97) rotate(-1.5deg); }
+}
+
+@keyframes streak-flame-glow {
+  0%, 100% { opacity: 0.52; transform: scale(0.94); }
+  50% { opacity: 0.92; transform: scale(1.16); }
+}
+
+@keyframes streak-ember-left {
+  0% { opacity: 0; transform: translate3d(0, 2px, 0) scale(0.5); }
+  22% { opacity: 0.95; transform: translate3d(-2px, -4px, 0) scale(1); }
+  70% { opacity: 0.65; transform: translate3d(-5px, -11px, 0) scale(0.75); }
+  100% { opacity: 0; transform: translate3d(-3px, -16px, 0) scale(0.25); }
+}
+
+@keyframes streak-ember-right {
+  0% { opacity: 0; transform: translate3d(0, 2px, 0) scale(0.5); }
+  24% { opacity: 0.92; transform: translate3d(2px, -5px, 0) scale(1); }
+  72% { opacity: 0.6; transform: translate3d(5px, -12px, 0) scale(0.7); }
+  100% { opacity: 0; transform: translate3d(3px, -17px, 0) scale(0.2); }
+}
+
+@keyframes streak-ember-center {
+  0% { opacity: 0; transform: translate3d(0, 1px, 0) scale(0.55); }
+  25% { opacity: 0.95; transform: translate3d(1px, -6px, 0) scale(1.05); }
+  75% { opacity: 0.55; transform: translate3d(-2px, -13px, 0) scale(0.65); }
+  100% { opacity: 0; transform: translate3d(0, -18px, 0) scale(0.2); }
+}
+
+.animate-streak-flicker {
+  transform-origin: bottom center;
+  animation: streak-flame-flicker 1.5s ease-in-out infinite;
+  will-change: transform;
+}
+.animate-streak-glow {
+  animation: streak-flame-glow 1.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.animate-streak-ember-1 { animation: streak-ember-left 1.35s ease-out infinite; will-change: transform, opacity; }
+.animate-streak-ember-2 { animation: streak-ember-center 1.55s ease-out infinite; will-change: transform, opacity; }
+.animate-streak-ember-3 { animation: streak-ember-right 1.45s ease-out infinite; will-change: transform, opacity; }
+.animate-streak-ember-4 { animation: streak-ember-left 1.7s ease-out infinite; will-change: transform, opacity; }
+.animate-streak-ember-5 { animation: streak-ember-right 1.4s ease-out infinite; will-change: transform, opacity; }
+
+@keyframes streak-pulse {
+  0%, 100% { transform: scale(1); filter: drop-shadow(0 0 0px rgba(249,115,22,0)); }
+  50% { transform: scale(1.08); filter: drop-shadow(0 0 10px rgba(249,115,22,0.65)); }
+}
+.animate-streak-pulse {
+  animation: streak-pulse 2s ease-in-out infinite;
+  will-change: transform, filter;
+}
+
+@keyframes mission-pop {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+.animate-mission-pop {
+  animation: mission-pop 450ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @keyframes best-time-toast-slide {
   0% {
     opacity: 0;
@@ -629,6 +695,13 @@
   .animate-svg-burst-ring,
   .animate-unlock-pop,
   .animate-best-time-toast,
+  .animate-streak-flicker,
+  .animate-streak-glow,
+  .animate-streak-ember-1,
+  .animate-streak-ember-2,
+  .animate-streak-ember-3,
+  .animate-streak-ember-4,
+  .animate-streak-ember-5,
   .jar-3d-complete {
     animation: none !important;
   }
