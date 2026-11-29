@@ -1,87 +1,79 @@
-import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
-import {
-  AppUpdate,
-  AppUpdateAvailability,
-  FlexibleUpdateInstallStatus,
-} from '@capawesome/capacitor-app-update';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 
 export interface AvailableUpdate {
   available: boolean;
-  versionCode?: number;
-  versionName?: string;
-  immediateUpdateAllowed: boolean;
-  flexibleUpdateAllowed: boolean;
-  installStatus?: FlexibleUpdateInstallStatus;
+  versionCode: number;
+  versionName: string;
+  apkUrl: string;
+  sha256: string;
+  releaseNotes?: string;
 }
 
-/**
- * Google Play is the source of truth for Android binary updates.
- * This works for Play Store and Play internal-app-sharing installations.
- * Sideloaded APKs are not updated by this API.
- */
-export async function checkNativeUpdate(): Promise<AvailableUpdate | null> {
+interface InstalledVersion {
+  versionCode: number;
+  versionName: string;
+}
+
+interface NativeUpdatePlugin {
+  getInstalledVersion(): Promise<InstalledVersion>;
+  downloadAndInstall(options: { url: string; sha256: string }): Promise<{
+    status: 'permission-required' | 'installer-opened';
+  }>;
+}
+
+const RssApkUpdater = registerPlugin<NativeUpdatePlugin>('RssApkUpdater');
+const UPDATE_MANIFEST_URL =
+  'https://github.com/riyazamra1/RSS-Liquid-Flow-Pro/releases/latest/download/update.json';
+const CHECK_CACHE_MS = 15 * 60 * 1000;
+let lastCheckAt = 0;
+let cachedUpdate: AvailableUpdate | null = null;
+
+export async function checkNativeUpdate(force = false): Promise<AvailableUpdate | null> {
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return null;
+  if (!force && Date.now() - lastCheckAt < CHECK_CACHE_MS) return cachedUpdate;
+  lastCheckAt = Date.now();
 
   try {
-    const info = await AppUpdate.getAppUpdateInfo();
-    const available =
-      info.updateAvailability === AppUpdateAvailability.UPDATE_AVAILABLE ||
-      info.updateAvailability === AppUpdateAvailability.UPDATE_IN_PROGRESS;
-
-    return {
-      available,
-      versionCode: info.availableVersionCode ? Number(info.availableVersionCode) : undefined,
-      versionName: info.availableVersionName || undefined,
-      immediateUpdateAllowed: Boolean(info.immediateUpdateAllowed),
-      flexibleUpdateAllowed: Boolean(info.flexibleUpdateAllowed),
-      installStatus: info.installStatus,
+    const [installed, response] = await Promise.all([
+      RssApkUpdater.getInstalledVersion(),
+      fetch(UPDATE_MANIFEST_URL, { cache: 'no-store', headers: { Accept: 'application/json' } }),
+    ]);
+    if (!response.ok) throw new Error(`Update manifest request failed (${response.status})`);
+    const manifest = await response.json() as Partial<AvailableUpdate> & { packageId?: string };
+    if (
+      manifest.packageId !== 'com.riyaz.rssliquidflowpro' ||
+      !Number.isSafeInteger(manifest.versionCode) ||
+      !manifest.versionName ||
+      typeof manifest.apkUrl !== 'string' ||
+      !manifest.apkUrl.startsWith('https://github.com/riyazamra1/RSS-Liquid-Flow-Pro/releases/download/') ||
+      typeof manifest.sha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/i.test(manifest.sha256)
+    ) {
+      throw new Error('The RSS update manifest is invalid or does not match this app.');
+    }
+    if (Number(manifest.versionCode) <= installed.versionCode) {
+      cachedUpdate = null;
+      return null;
+    }
+    cachedUpdate = {
+      available: true,
+      versionCode: Number(manifest.versionCode),
+      versionName: manifest.versionName,
+      apkUrl: manifest.apkUrl,
+      sha256: manifest.sha256,
+      releaseNotes: typeof manifest.releaseNotes === 'string' ? manifest.releaseNotes : '',
     };
-  } catch {
-    // An APK installed outside Play cannot query Play's update service.
-    // Do not block gameplay or try to self-install APKs outside Google Play.
-    return null;
+    return cachedUpdate;
+  } catch (error) {
+    lastCheckAt = 0;
+    throw error;
   }
 }
 
-/**
- * Start a Google Play-managed update. Play handles package download, signature
- * verification and installation; no REQUEST_INSTALL_PACKAGES permission is used.
- */
 export async function downloadNativeUpdate(update: AvailableUpdate): Promise<void> {
   if (!update.available) return;
-
-  if (update.immediateUpdateAllowed) {
-    await AppUpdate.performImmediateUpdate();
-    return;
+  const result = await RssApkUpdater.downloadAndInstall({ url: update.apkUrl, sha256: update.sha256 });
+  if (result.status === 'permission-required') {
+    throw new Error('Allow RSS Liquid Flow Pro to install updates on the Android screen, then return to the game and tap Update Now again.');
   }
-
-  if (update.flexibleUpdateAllowed) {
-    if (update.installStatus === FlexibleUpdateInstallStatus.DOWNLOADED) {
-      await AppUpdate.completeFlexibleUpdate();
-      return;
-    }
-
-    let listener: PluginListenerHandle | null = null;
-    let completing = false;
-    listener = await AppUpdate.addListener('onFlexibleUpdateStateChange', async (state) => {
-      if (state.installStatus !== FlexibleUpdateInstallStatus.DOWNLOADED || completing) return;
-      completing = true;
-      try {
-        await listener?.remove();
-        await AppUpdate.completeFlexibleUpdate();
-      } catch {
-        completing = false;
-      }
-    });
-
-    try {
-      await AppUpdate.startFlexibleUpdate();
-    } catch (error) {
-      await listener?.remove();
-      throw error;
-    }
-    return;
-  }
-
-  await AppUpdate.openAppStore({ androidPackageName: 'com.riyaz.rssliquidflowpro' });
 }
