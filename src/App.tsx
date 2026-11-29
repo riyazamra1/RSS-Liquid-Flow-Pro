@@ -200,6 +200,7 @@ export default function App() {
       } catch (error) {
         if (!disposed) {
           showToast(error instanceof Error ? error.message : 'RSS update check failed.');
+          if (pendingNativeUpdate) setUpdateModalOpen(true);
         }
       }
     };
@@ -1331,6 +1332,7 @@ export default function App() {
           if (pendingNativeUpdate) {
             void downloadNativeUpdate(pendingNativeUpdate).catch((error) => {
               showToast(error instanceof Error ? error.message : 'Could not download Android update.');
+              setUpdateModalOpen(true);
             });
           } else {
             void applyAppUpdate(pendingVersion).catch((error) => {
