@@ -60,15 +60,15 @@ There is intentionally no banner ad unit requirement. The AdMob App ID must be a
 
 - Resend is the only outgoing email provider.
 - Sender must be `RSS Liquid Flow <verify@rssapps.net>`.
-- Server environment variables: `RESEND_API_KEY` and `SENDER_EMAIL`.
+- RSS Core must use its existing `RESEND_API_KEY` binding and send verification/recovery mail from `Razeen Secure Solution - Verification <verify@rssapps.net>`.
 - Do not add Gmail SMTP, Gmail API, Google App Passwords, Nodemailer SMTP, Firebase email delivery, or alternate/fallback email providers.
 - Registration requires a real server-generated six-digit email OTP.
 - OTP expires after 10 minutes, is single-use, has a five-attempt limit and a 45-second resend cooldown.
-- Passwords are salted and hashed server-side; session tokens are signed and kept out of localStorage.
+- Passwords and OTPs are salted and hashed server-side; opaque, expiring, revocable RSS Core D1 sessions are kept out of localStorage.
 - Existing verified users can log in and restore their own saved progress.
 - Forgot-password and password-reset verification use Resend OTP.
 - Never return OTP codes in production API responses.
-- Pending OTPs, account records and rate-limit state must use durable shared storage before production multi-instance/restart reliability is claimed. Current in-memory OTP/rate-limit state and encrypted local-file account storage are not sufficient for horizontally scaled or ephemeral hosting.
+- Pending registration OTPs, account records, resend throttles and password-reset challenges must use durable shared storage. RSS Liquid Flow Pro uses the existing RSS Core D1 database; the legacy local Express account store is not authoritative for the app.
 
 ## Android automatic updater — RSS-managed sideload updates
 
