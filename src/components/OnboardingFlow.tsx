@@ -30,6 +30,7 @@ import {
 import { VictoryConfetti } from './VictoryConfetti';
 import { getCurrentAppVersion } from '../utils/updater';
 import type { PlayerProgress } from '../types/game';
+import { mergeProgressSnapshots } from '../utils/progressSync';
 
 const RSS_CORE_API = 'https://rsscore.cv/api/v1';
 const RSS_PROJECT_KEY = 'rss-liquid-flow';
@@ -63,9 +64,15 @@ export function setAuthSessionToken(token: string | null): void {
 export async function syncAccountProgress(progress: PlayerProgress): Promise<void> {
   if (!inMemorySessionToken) return;
   try {
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${inMemorySessionToken}` };
+    let merged = progress;
+    const latest = await fetch(RSS_CORE_API + '/customer-progress', { headers });
+    if (latest.ok) {
+      const snapshot = await latest.json().catch(() => ({}));
+      if (snapshot.ok && snapshot.progress) merged = mergeProgressSnapshots(progress, snapshot.progress as PlayerProgress);
+    }
     await fetch(RSS_CORE_API + '/customer-progress', {
-      method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${inMemorySessionToken}` },
-      body: JSON.stringify({ progress, updated_at: Date.now() }),
+      method: 'PUT', headers, body: JSON.stringify({ progress: merged, updated_at: Date.now() }),
     });
   } catch { /* Local progress remains authoritative until the next successful sync. */ }
 }
