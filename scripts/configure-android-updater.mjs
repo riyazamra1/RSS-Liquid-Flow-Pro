@@ -3,7 +3,7 @@ import path from 'node:path';
 
 const config = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
 if (config.appId !== 'com.riyaz.rssliquidflowpro') {
-  throw new Error(\`Unexpected Android application ID: \${config.appId}\`);
+  throw new Error('Unexpected Android application ID: ' + config.appId);
 }
 
 const root = path.resolve('android');
@@ -16,28 +16,28 @@ if (!gradle.includes('rssBuildVersionCode')) {
     'def rssBuildVersionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()\n\nandroid {'
   );
   gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode rssBuildVersionCode');
-  gradle = gradle.replace(/versionName\s+"[^"]+"/, 'versionName "1.0.\${rssBuildVersionCode}"');
+  gradle = gradle.replace(/versionName\s+"[^"]+"/, 'versionName "1.0.$' + '{rssBuildVersionCode}"');
 }
 
 if (!gradle.includes('rssPersistentReleaseSigning')) {
-  const signing = \`
-    signingConfigs {
-        release {
-            def rssStoreFile = System.getenv("RSS_ANDROID_KEYSTORE_FILE")
-            def rssStorePassword = System.getenv("RSS_ANDROID_STORE_PASSWORD")
-            def rssKeyAlias = System.getenv("RSS_ANDROID_KEY_ALIAS")
-            def rssKeyPassword = System.getenv("RSS_ANDROID_KEY_PASSWORD")
-            if (!rssStoreFile || !rssStorePassword || !rssKeyAlias || !rssKeyPassword) {
-                throw new GradleException("Persistent Android release signing secrets are required")
-            }
-            storeFile file(rssStoreFile)
-            storePassword rssStorePassword
-            keyAlias rssKeyAlias
-            keyPassword rssKeyPassword
-        }
-    }
-    ext.rssPersistentReleaseSigning = true
-\`;
+  const signing = [
+    '    signingConfigs {',
+    '        release {',
+    '            def rssStoreFile = System.getenv("RSS_ANDROID_KEYSTORE_FILE")',
+    '            def rssStorePassword = System.getenv("RSS_ANDROID_STORE_PASSWORD")',
+    '            def rssKeyAlias = System.getenv("RSS_ANDROID_KEY_ALIAS")',
+    '            def rssKeyPassword = System.getenv("RSS_ANDROID_KEY_PASSWORD")',
+    '            if (!rssStoreFile || !rssStorePassword || !rssKeyAlias || !rssKeyPassword) {',
+    '                throw new GradleException("Persistent Android release signing secrets are required")',
+    '            }',
+    '            storeFile file(rssStoreFile)',
+    '            storePassword rssStorePassword',
+    '            keyAlias rssKeyAlias',
+    '            keyPassword rssKeyPassword',
+    '        }',
+    '    }',
+    '    ext.rssPersistentReleaseSigning = true',
+  ].join('\n');
   if (!gradle.includes('buildTypes {')) throw new Error('Generated Gradle file has no buildTypes block');
   gradle = gradle.replace('buildTypes {', signing + '\n    buildTypes {');
   const releaseIndex = gradle.indexOf('release {', gradle.indexOf('buildTypes {'));
@@ -63,7 +63,7 @@ const admobAppId = (process.env.VITE_GOOGLE_ADMOB_APP_ID || 'ca-app-pub-39402560
 if (!/^ca-app-pub-\d{10,20}~\d{6,20}$/.test(admobAppId)) {
   throw new Error('VITE_GOOGLE_ADMOB_APP_ID is not a valid AdMob application ID');
 }
-const admobMeta = \`        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="\${admobAppId}" />\n\`;
+const admobMeta = '        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="' + admobAppId + '" />\n';
 if (!manifest.includes('com.google.android.gms.ads.APPLICATION_ID')) {
   manifest = manifest.replace('</application>', admobMeta + '    </application>');
 } else {
@@ -71,4 +71,4 @@ if (!manifest.includes('com.google.android.gms.ads.APPLICATION_ID')) {
 }
 fs.writeFileSync(manifestPath, manifest);
 
-console.log('Configured Play Store in-app updates, AdMob application ID, version and persistent release signing. No external APK installer permission is included.');
+console.log('Configured Google Play in-app updates, AdMob application ID, version and persistent release signing. No external APK installer permission is included.');
