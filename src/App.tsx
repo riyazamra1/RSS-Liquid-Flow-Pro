@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import {
   Check,
   Clock,
@@ -151,55 +152,35 @@ export default function App() {
     updateAdSoundSetting(settings.sfx);
   }, [settings.sfx]);
 
-  // Startup update check: native Android receives a Google Play in-app update;
-  // browser/PWA receives the web asset update.
+  // Browser/PWA asset updates only. Android APK updates are handled by the RSS native updater below.
   useEffect(() => {
+    if (Capacitor.isNativePlatform()) return;
     let cancelled = false;
     void (async () => {
       try {
-        const nativeUpdate = await checkNativeUpdate();
-        if (cancelled) return;
-        if (nativeUpdate) {
-          if (!nativeUpdate.available) return;
-          const version = nativeUpdate.versionName || `build ${nativeUpdate.versionCode ?? ''}`;
-          setPendingNativeUpdate(nativeUpdate);
-          setPendingVersion(version);
-          if (settings.autoUpdate) {
-            showToast(`Starting Google Play update ${version}…`);
-            await downloadNativeUpdate(nativeUpdate);
-          } else {
-            setUpdateModalOpen(true);
-          }
-          return;
-        }
-
         const res = await checkForAppUpdates();
         if (cancelled || !res.hasUpdate) return;
-        setPendingNativeUpdate(null);
         if (settings.autoUpdate) {
           showToast(`Updating web app to v${res.latestVersion}…`);
           await applyAppUpdate(res.latestVersion);
         } else {
+          setPendingNativeUpdate(null);
           setPendingVersion(res.latestVersion);
           setUpdateModalOpen(true);
         }
       } catch (error) {
-        if (!cancelled) {
-          showToast(error instanceof Error ? `Update check failed: ${error.message}` : 'Update check failed.');
-        }
+        if (!cancelled) showToast(error instanceof Error ? `Update check failed: ${error.message}` : 'Update check failed.');
       }
     })();
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, [settings.autoUpdate, showToast]);
 
-  // RSS-managed Android update polling: startup check above, then check on resume and every six hours.
+  // RSS-managed Android update polling: startup, foreground resume, and every six hours.
   useEffect(() => {
     let disposed = false;
     const pollNativeRelease = async () => {
       try {
-        const update = await checkNativeUpdate();
+        const update = await checkNativeUpdate(true);
         if (disposed || !update?.available) return;
         setPendingNativeUpdate(update);
         setPendingVersion(update.versionName);
