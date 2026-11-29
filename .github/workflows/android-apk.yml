@@ -58,7 +58,7 @@ jobs:
 
       - name: Install web and Capacitor dependencies
         run: |
-          npm install --legacy-peer-deps --no-save --no-package-lock --no-audit --no-fund @capacitor/core@8.6.3 @capacitor/android@8.6.3 @capacitor/cli@8.6.3 @capacitor/assets@3.0.5 @capacitor-community/admob@8.5.1
+          npm install --legacy-peer-deps --no-save --no-package-lock --no-audit --no-fund @capacitor/core@8.6.3 @capacitor/android@8.6.3 @capacitor/cli@8.6.3 @capacitor/assets@3.0.5 @capacitor-community/admob@8.5.1 @capawesome/capacitor-app-update@8.1.1
 
       - name: TypeScript validation
         run: npm run lint
@@ -73,7 +73,7 @@ jobs:
       - name: Generate native Android project
         run: npx cap add android
 
-      - name: Configure native Android updater and signing
+      - name: Configure Play Store updates, AdMob and signing
         env:
           VITE_GOOGLE_ADMOB_APP_ID: ${{ secrets.VITE_GOOGLE_ADMOB_APP_ID }}
         run: node scripts/configure-android-updater.mjs
@@ -132,7 +132,7 @@ jobs:
 
           # Retry transient repository throttling; fail normally for real compilation/signing errors.
           attempt=1
-          until ./gradlew --no-daemon --max-workers=2 assembleRelease; do
+          until ./gradlew --no-daemon --max-workers=2 assembleRelease bundleRelease; do
             if [ "$attempt" -ge 3 ]; then
               echo "Gradle release build failed after $attempt attempts."
               exit 1
@@ -142,23 +142,30 @@ jobs:
             attempt=$((attempt + 1))
           done
           test -s app/build/outputs/apk/release/app-release.apk
+          test -s app/build/outputs/bundle/release/app-release.aab
 
-      - name: Verify APK signature and package metadata
+      - name: Verify signed APK and Play Store AAB
         run: |
           APK=android/app/build/outputs/apk/release/app-release.apk
+          AAB=android/app/build/outputs/bundle/release/app-release.aab
           jarsigner -verify -verbose -certs "$APK" >/dev/null
+          jarsigner -verify -verbose -certs "$AAB" >/dev/null
           keytool -printcert -jarfile "$APK" | grep -q "CN=Razeen Secure Solution"
-          sha256sum "$APK"
+          keytool -printcert -jarfile "$AAB" | grep -q "CN=Razeen Secure Solution"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.riyaz.rssliquidflowpro'"
+          sha256sum "$APK" "$AAB"
 
-      - name: Upload signed APK artifact
+      - name: Upload signed Android APK and Play Store AAB
         uses: actions/upload-artifact@v4
         with:
-          name: RSS-Liquid-Flow-Pro-Signed-Android-APK
-          path: android/app/build/outputs/apk/release/app-release.apk
+          name: RSS-Liquid-Flow-Pro-Android-Release
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish latest APK and update metadata
+      - name: Publish signed APK and Play Store AAB
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -166,22 +173,11 @@ jobs:
           TAG=rss-liquid-flow-pro-latest
           REPO=${GITHUB_REPOSITORY}
           APK=android/app/build/outputs/apk/release/app-release.apk
-          VERSION_CODE=${GITHUB_RUN_NUMBER}
-          VERSION_NAME=1.0.${VERSION_CODE}
-          APK_SHA256=$(sha256sum "$APK" | awk '{print $1}')
-          APK_URL="https://github.com/${REPO}/releases/download/${TAG}/app-release.apk"
-          cat > update.json <<EOF
-          {
-            "versionCode": ${VERSION_CODE},
-            "versionName": "${VERSION_NAME}",
-            "packageName": "com.riyaz.rssliquidflowpro",
-            "apkUrl": "${APK_URL}",
-            "sha256": "${APK_SHA256}"
-          }
-          EOF
+          AAB=android/app/build/outputs/bundle/release/app-release.aab
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "RSS Liquid Flow Pro — Latest Android APK" --notes "Latest signed Android APK. Android will request user confirmation for package installation." --latest --repo "$REPO"
+            gh release edit "$TAG" --title "RSS Liquid Flow Pro — Latest Android Release" --notes "Signed APK for device testing and signed Android App Bundle (AAB) for Google Play Console. Android app updates are delivered through Google Play In-App Updates." --latest --repo "$REPO"
           else
-            gh release create "$TAG" --title "RSS Liquid Flow Pro — Latest Android APK" --notes "Latest signed Android APK. Android will request user confirmation for package installation." --latest --target "$GITHUB_SHA" --repo "$REPO"
+            gh release create "$TAG" --title "RSS Liquid Flow Pro — Latest Android Release" --notes "Signed APK for device testing and signed Android App Bundle (AAB) for Google Play Console. Android app updates are delivered through Google Play In-App Updates." --latest --target "$GITHUB_SHA" --repo "$REPO"
           fi
-          gh release upload "$TAG" "$APK" update.json --clobber --repo "$REPO"
+          gh release delete-asset "$TAG" update.json --yes --repo "$REPO" || true
+          gh release upload "$TAG" "$APK" "$AAB" --clobber --repo "$REPO"
