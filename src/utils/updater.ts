@@ -1,7 +1,7 @@
 // Seamless Auto-Update Utility for RSS Liquid Flow
 // Supports over-the-air (OTA) updates without requiring full app reinstallation.
 
-export const CURRENT_APP_VERSION = '2.5.5';
+export const CURRENT_APP_VERSION = '2.5.6';
 export const APP_BUILD_DATE = '2026-11-29';
 const VERSION_STORAGE_KEY = 'rss-liquid-flow-app-version';
 const PENDING_UPDATE_KEY = 'rss-liquid-flow-pending-update';
@@ -92,7 +92,7 @@ export async function checkForAppUpdates(): Promise<UpdateCheckResult> {
         return {
           hasUpdate: true,
           currentVersion: CURRENT_APP_VERSION,
-          latestVersion: '2.5.5',
+          latestVersion: '2.5.6',
           releaseNotes: 'PWA service worker update ready with updated game assets.',
           requiresReinstall: false,
         };

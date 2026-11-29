@@ -74,6 +74,7 @@ import {
 } from './utils/storage';
 import { applyThemeToDocument } from './utils/themes';
 import { applyAppUpdate, checkForAppUpdates } from './utils/updater';
+import { checkNativeUpdate, downloadNativeUpdate, type AvailableUpdate } from './utils/appUpdater';
 import {
   getMasteryLevelNumber,
   getMasteryMilestone,
@@ -124,7 +125,8 @@ export default function App() {
     return localStorage.getItem('rss-liquid-flow-auth');
   });
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
-  const [pendingVersion, setPendingVersion] = useState('2.5.4');
+  const [pendingVersion, setPendingVersion] = useState('2.5.6');
+  const [pendingNativeUpdate, setPendingNativeUpdate] = useState<AvailableUpdate | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [lifeClockNow, setLifeClockNow] = useState(() => Date.now());
 
@@ -148,20 +150,42 @@ export default function App() {
     updateAdSoundSetting(settings.sfx);
   }, [settings.sfx]);
 
-  // Startup background check for seamless OTA updates (no reinstall needed)
+  // Startup update check: native Android receives a signed APK update;
+  // browser/PWA receives the web asset update.
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      const res = await checkForAppUpdates();
-      if (cancelled || !res.hasUpdate) return;
-      if (settings.autoUpdate) {
-        // Automatically update in-place without requiring reinstallation
-        showToast(`Updating automatically to v${res.latestVersion}…`);
-        await applyAppUpdate(res.latestVersion);
-      } else {
-        // Prompt user for confirmation before updating
-        setPendingVersion(res.latestVersion);
-        setUpdateModalOpen(true);
+    void (async () => {
+      try {
+        const nativeUpdate = await checkNativeUpdate();
+        if (cancelled) return;
+        if (nativeUpdate) {
+          if (!nativeUpdate.available) return;
+          const version = nativeUpdate.versionName || `build ${nativeUpdate.versionCode ?? ''}`;
+          setPendingNativeUpdate(nativeUpdate);
+          setPendingVersion(version);
+          if (settings.autoUpdate) {
+            showToast(`Downloading Android update ${version}. Android will ask you to confirm installation.`);
+            await downloadNativeUpdate(nativeUpdate);
+          } else {
+            setUpdateModalOpen(true);
+          }
+          return;
+        }
+
+        const res = await checkForAppUpdates();
+        if (cancelled || !res.hasUpdate) return;
+        setPendingNativeUpdate(null);
+        if (settings.autoUpdate) {
+          showToast(`Updating web app to v${res.latestVersion}…`);
+          await applyAppUpdate(res.latestVersion);
+        } else {
+          setPendingVersion(res.latestVersion);
+          setUpdateModalOpen(true);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          showToast(error instanceof Error ? `Update check failed: ${error.message}` : 'Update check failed.');
+        }
       }
     })();
     return () => {
@@ -272,17 +296,40 @@ export default function App() {
   };
 
   const handleCheckForUpdates = useCallback(async () => {
-    const res = await checkForAppUpdates();
-    if (!res.hasUpdate) {
-      showToast(`RSS Liquid Flow v${res.currentVersion} is up to date.`);
-      return;
-    }
-    if (settings.autoUpdate) {
-      showToast(`Applying v${res.latestVersion} automatically…`);
-      await applyAppUpdate(res.latestVersion);
-    } else {
-      setPendingVersion(res.latestVersion);
-      setUpdateModalOpen(true);
+    try {
+      const nativeUpdate = await checkNativeUpdate();
+      if (nativeUpdate) {
+        if (!nativeUpdate.available) {
+          showToast('RSS Liquid Flow Android is up to date.');
+          return;
+        }
+        const version = nativeUpdate.versionName || `build ${nativeUpdate.versionCode ?? ''}`;
+        setPendingNativeUpdate(nativeUpdate);
+        setPendingVersion(version);
+        if (settings.autoUpdate) {
+          showToast(`Downloading Android update ${version}. Android will ask you to confirm installation.`);
+          await downloadNativeUpdate(nativeUpdate);
+        } else {
+          setUpdateModalOpen(true);
+        }
+        return;
+      }
+
+      const res = await checkForAppUpdates();
+      if (!res.hasUpdate) {
+        showToast(`RSS Liquid Flow v${res.currentVersion} is up to date.`);
+        return;
+      }
+      setPendingNativeUpdate(null);
+      if (settings.autoUpdate) {
+        showToast(`Applying web update v${res.latestVersion}…`);
+        await applyAppUpdate(res.latestVersion);
+      } else {
+        setPendingVersion(res.latestVersion);
+        setUpdateModalOpen(true);
+      }
+    } catch (error) {
+      showToast(error instanceof Error ? `Update check failed: ${error.message}` : 'Update check failed.');
     }
   }, [settings.autoUpdate, showToast]);
 
@@ -1227,15 +1274,27 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
       />
 
-      {/* Manual Update Confirmation Modal when Auto-Update is OFF */}
+      {/* Update confirmation: Android installs a signed APK; web applies refreshed assets. */}
       <UpdateConfirmModal
         open={updateModalOpen}
         version={pendingVersion}
+        nativeInstall={Boolean(pendingNativeUpdate)}
         onConfirm={() => {
           setUpdateModalOpen(false);
-          void applyAppUpdate(pendingVersion);
+          if (pendingNativeUpdate) {
+            void downloadNativeUpdate(pendingNativeUpdate).catch((error) => {
+              showToast(error instanceof Error ? error.message : 'Could not download Android update.');
+            });
+          } else {
+            void applyAppUpdate(pendingVersion).catch((error) => {
+              showToast(error instanceof Error ? error.message : 'Could not apply web update.');
+            });
+          }
         }}
-        onDismiss={() => setUpdateModalOpen(false)}
+        onDismiss={() => {
+          setUpdateModalOpen(false);
+          setPendingNativeUpdate(null);
+        }}
       />
 
       {/* Celebratory Mastery Level Badge Reveal (every 10 levels cleared) */}

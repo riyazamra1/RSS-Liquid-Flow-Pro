@@ -5,7 +5,7 @@ on:
   push:
     branches:
       - main
-      - fix/boot-splash-and-rss-auth-flow
+      - 'fix/**'
     paths:
       - "capacitor.config.json"
       - "vite.config.ts"
@@ -15,6 +15,7 @@ on:
       - "native/**"
       - "scripts/**"
       - "package.json"
+      - "server.ts"
       - ".github/workflows/android-apk.yml"
 
 concurrency:
@@ -103,7 +104,34 @@ jobs:
           test -n "$RSS_ANDROID_KEY_PASSWORD" || { echo "Missing ANDROID_SIGNING_KEY_PASSWORD"; exit 1; }
           cd android
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+          # Prefer Google's Maven Central mirror to avoid transient Maven Central 429 throttling.
+          python3 - <<'PY'
+          from pathlib import Path
+          mirror = "maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }"
+          for relative in ("build.gradle", "settings.gradle", "app/build.gradle"):
+              path = Path(relative)
+              if not path.exists():
+                  continue
+              content = path.read_text()
+              if mirror not in content:
+                  content = content.replace(
+                      "mavenCentral()",
+                      mirror + "\\n        mavenCentral()"
+                  )
+                  path.write_text(content)
+          PY
+
+          # Retry transient repository throttling; fail normally for real compilation/signing errors.
+          attempt=1
+          until ./gradlew --no-daemon --max-workers=2 assembleRelease; do
+            if [ "$attempt" -ge 3 ]; then
+              echo "Gradle release build failed after $attempt attempts."
+              exit 1
+            fi
+            echo "Gradle dependency/build attempt $attempt failed; retrying in $((attempt * 20)) seconds."
+            sleep $((attempt * 20))
+            attempt=$((attempt + 1))
+          done
           test -s app/build/outputs/apk/release/app-release.apk
 
       - name: Verify APK signature and package metadata
