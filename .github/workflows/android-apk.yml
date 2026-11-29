@@ -145,13 +145,21 @@ jobs:
           test -s app/build/outputs/bundle/release/app-release.aab
 
       - name: Verify signed APK and Play Store AAB
+        env:
+          RSS_ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
+          RSS_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
         run: |
           APK=android/app/build/outputs/apk/release/app-release.apk
           AAB=android/app/build/outputs/bundle/release/app-release.aab
           jarsigner -verify -verbose -certs "$APK" >/dev/null
           jarsigner -verify -verbose -certs "$AAB" >/dev/null
-          keytool -printcert -jarfile "$APK" | grep -q "CN=Razeen Secure Solution"
-          keytool -printcert -jarfile "$AAB" | grep -q "CN=Razeen Secure Solution"
+          certificate_sha256() {
+            sed -n 's/^[[:space:]]*SHA256: //p' | head -n 1 | tr -d ':'
+          }
+          STORE_CERT=$(keytool -list -v -keystore "$RSS_ANDROID_KEYSTORE_FILE" -storepass "$RSS_ANDROID_STORE_PASSWORD" -alias "$RSS_ANDROID_KEY_ALIAS" | certificate_sha256)
+          APK_CERT=$(keytool -printcert -jarfile "$APK" | certificate_sha256)
+          AAB_CERT=$(keytool -printcert -jarfile "$AAB" | certificate_sha256)
+          test -n "$STORE_CERT" && test "$APK_CERT" = "$STORE_CERT" && test "$AAB_CERT" = "$STORE_CERT"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.riyaz.rssliquidflowpro'"
           sha256sum "$APK" "$AAB"
 
