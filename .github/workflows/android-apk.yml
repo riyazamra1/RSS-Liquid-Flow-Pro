@@ -159,13 +159,11 @@ jobs:
           RSS_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
         run: |
           APK=android/app/build/outputs/apk/release/app-release.apk
-          jarsigner -verify -verbose -certs "$APK" >/dev/null
-          certificate_sha256() {
-            sed -n 's/^[[:space:]]*SHA256: //p' | head -n 1 | tr -d ':'
-          }
-          STORE_CERT=$(keytool -list -v -keystore "$RSS_ANDROID_KEYSTORE_FILE" -storepass "$RSS_ANDROID_STORE_PASSWORD" -alias "$RSS_ANDROID_KEY_ALIAS" | certificate_sha256)
-          APK_CERT=$(keytool -printcert -jarfile "$APK" | certificate_sha256)
-          test -n "$STORE_CERT" && test "$APK_CERT" = "$STORE_CERT"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          STORE_CERT=$(keytool -exportcert -keystore "$RSS_ANDROID_KEYSTORE_FILE" -storepass "$RSS_ANDROID_STORE_PASSWORD" -alias "$RSS_ANDROID_KEY_ALIAS" | sha256sum | awk '{print toupper($1)}')
+          APK_CERT=$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 | tr -d ':' | tr '[:lower:]' '[:upper:]')
+          test -n "$STORE_CERT" && test "$APK_CERT" = "$STORE_CERT" || { echo "APK signing certificate does not match the configured persistent keystore"; exit 1; }
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.riyaz.rssliquidflowpro'"
           sha256sum "$APK"
 
