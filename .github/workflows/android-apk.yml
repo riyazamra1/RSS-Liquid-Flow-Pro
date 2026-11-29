@@ -116,7 +116,7 @@ jobs:
               if mirror not in content:
                   content = content.replace(
                       "mavenCentral()",
-                      mirror + "\\n        mavenCentral()"
+                      mirror + "\n        mavenCentral()"
                   )
                   path.write_text(content)
           PY
