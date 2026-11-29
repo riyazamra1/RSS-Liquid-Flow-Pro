@@ -483,7 +483,8 @@ export default function App() {
     (segment: SpinWheelSegment, usedFreeSpin: boolean) => {
       const updated = applySpinWheelOutcome(progress, segment, usedFreeSpin, todayKey);
       if (!updated) {
-        showToast('Daily spin limit reached (3/3). Come back tomorrow!');
+        const limit = getDailySpinStatus(progress, todayKey).maxDailySpins;
+        showToast(`Daily spin limit reached (${limit}/${limit}). Come back tomorrow!`);
         return;
       }
       setProgress(updated);
@@ -492,7 +493,7 @@ export default function App() {
         showToast(
           nextStatus.remainingToday > 0
             ? `Better luck next time! ${nextStatus.remainingToday} ${nextStatus.remainingToday === 1 ? 'spin' : 'spins'} left today.`
-            : 'Better luck next time! Daily spin limit reached (3/3).'
+            : `Better luck next time! Daily spin limit reached (${nextStatus.usedToday}/${nextStatus.maxDailySpins}).`
         );
       } else {
         showToast(
