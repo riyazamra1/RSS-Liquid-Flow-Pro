@@ -58,15 +58,21 @@ jobs:
 
       - name: Install web and Capacitor dependencies
         run: |
-          npm install --legacy-peer-deps --no-save --no-package-lock --no-audit --no-fund @capacitor/core@7.4.3 @capacitor/android@7.4.3 @capacitor/cli@7.4.3 @capacitor/assets@3.0.5
+          npm install --legacy-peer-deps --no-save --no-package-lock --no-audit --no-fund @capacitor/core@8.6.3 @capacitor/android@8.6.3 @capacitor/cli@8.6.3 @capacitor/assets@3.0.5 @capacitor-community/admob@8.5.1
 
       - name: Build web application
+        env:
+          VITE_GOOGLE_ADMOB_APP_ID: ${{ secrets.VITE_GOOGLE_ADMOB_APP_ID }}
+          VITE_GOOGLE_ADMOB_INTERSTITIAL_ID: ${{ secrets.VITE_GOOGLE_ADMOB_INTERSTITIAL_ID }}
+          VITE_GOOGLE_ADMOB_REWARDED_ID: ${{ secrets.VITE_GOOGLE_ADMOB_REWARDED_ID }}
         run: npm run build
 
       - name: Generate native Android project
         run: npx cap add android
 
       - name: Configure native Android updater and signing
+        env:
+          VITE_GOOGLE_ADMOB_APP_ID: ${{ secrets.VITE_GOOGLE_ADMOB_APP_ID }}
         run: node scripts/configure-android-updater.mjs
 
       - name: Generate RSS Liquid Flow app icon and splash screen
