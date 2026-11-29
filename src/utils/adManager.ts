@@ -17,8 +17,8 @@ export interface AdNetworkConfig {
   googleTestMode: boolean;
 }
 
-const ADMOB_APP_ID_RE = /^ca-app-pub-\\d{10,20}~\\d{6,20}$/;
-const ADMOB_UNIT_ID_RE = /^ca-app-pub-\\d{10,20}\\/\\d{6,20}$/;
+const ADMOB_APP_ID_RE = /^ca-app-pub-\d{10,20}~\d{6,20}$/;
+const ADMOB_UNIT_ID_RE = /^ca-app-pub-\d{10,20}\/\d{6,20}$/;
 const GOOGLE_TEST_PUBLISHER_PREFIX = 'ca-app-pub-3940256099942544';
 const GOOGLE_ADMOB_TEST_APP_ID = 'ca-app-pub-3940256099942544~3347511713';
 const GOOGLE_ADMOB_TEST_BANNER_UNIT = 'ca-app-pub-3940256099942544/6300978111';
