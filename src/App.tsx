@@ -22,6 +22,7 @@ import {
   OnboardingFlow,
   setAuthSessionToken,
   syncAccountLevel,
+  syncAccountProgress,
 } from './components/OnboardingFlow';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { PuzzleScreen } from './components/PuzzleScreen';
@@ -74,7 +75,6 @@ import {
   sendLifeToFriend,
 } from './utils/storage';
 import { applyThemeToDocument } from './utils/themes';
-import { syncAccountProgress } from './components/OnboardingFlow';
 import { requestRewardedAd } from './utils/rewardedAds';
 import { applyAppUpdate, checkForAppUpdates } from './utils/updater';
 import { checkNativeUpdate, downloadNativeUpdate, type AvailableUpdate } from './utils/appUpdater';
