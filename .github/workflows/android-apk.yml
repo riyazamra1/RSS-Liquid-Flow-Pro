@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - 'fix/**'
+      - 'feat/**'
     paths:
       - "capacitor.config.json"
       - "vite.config.ts"
@@ -151,7 +152,6 @@ jobs:
             attempt=$((attempt + 1))
           done
           test -s app/build/outputs/apk/release/app-release.apk
-          test -s app/build/outputs/bundle/release/app-release.aab
 
       - name: Verify signed Android APK
         env:
@@ -159,20 +159,34 @@ jobs:
           RSS_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
         run: |
           APK=android/app/build/outputs/apk/release/app-release.apk
-          AAB=android/app/build/outputs/bundle/release/app-release.aab
           jarsigner -verify -verbose -certs "$APK" >/dev/null
-          jarsigner -verify -verbose -certs "$AAB" >/dev/null
           certificate_sha256() {
             sed -n 's/^[[:space:]]*SHA256: //p' | head -n 1 | tr -d ':'
           }
           STORE_CERT=$(keytool -list -v -keystore "$RSS_ANDROID_KEYSTORE_FILE" -storepass "$RSS_ANDROID_STORE_PASSWORD" -alias "$RSS_ANDROID_KEY_ALIAS" | certificate_sha256)
           APK_CERT=$(keytool -printcert -jarfile "$APK" | certificate_sha256)
-          AAB_CERT=$(keytool -printcert -jarfile "$AAB" | certificate_sha256)
           test -n "$STORE_CERT" && test "$APK_CERT" = "$STORE_CERT"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.riyaz.rssliquidflowpro'"
           sha256sum "$APK"
 
       - name: Create RSS update manifest
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          SHA256=$(sha256sum "$APK" | awk '{print $1}')
+          VERSION_CODE="$GITHUB_RUN_NUMBER"
+          VERSION_NAME="1.0.$GITHUB_RUN_NUMBER"
+          APK_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/rss-liquid-flow-pro-latest/app-release.apk"
+          jq -n \
+            --arg packageId "com.riyaz.rssliquidflowpro" \
+            --argjson versionCode "$VERSION_CODE" \
+            --arg versionName "$VERSION_NAME" \
+            --arg apkUrl "$APK_URL" \
+            --arg sha256 "$SHA256" \
+            --arg releaseNotes "RSS Liquid Flow Pro update $VERSION_NAME" \
+            '{packageId:$packageId,versionCode:$versionCode,versionName:$versionName,apkUrl:$apkUrl,sha256:$sha256,releaseNotes:$releaseNotes}' > update.json
+          jq -e '.packageId == "com.riyaz.rssliquidflowpro" and (.sha256 | test("^[a-f0-9]{64}$"))' update.json >/dev/null
+
+      - name: Upload signed RSS Android APK and update manifest
         uses: actions/upload-artifact@v4
         with:
           name: RSS-Liquid-Flow-Pro-Android-Release
@@ -190,11 +204,10 @@ jobs:
           TAG=rss-liquid-flow-pro-latest
           REPO=${GITHUB_REPOSITORY}
           APK=android/app/build/outputs/apk/release/app-release.apk
-          AAB=android/app/build/outputs/bundle/release/app-release.aab
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "RSS Liquid Flow Pro — Latest Android Release" --notes "Signed APK for device testing and signed Android App Bundle (AAB) for Google Play Console. Android app updates are delivered through Google Play In-App Updates." --latest --repo "$REPO"
+            gh release edit "$TAG" --title "RSS Liquid Flow Pro — Latest Android Release" --notes "Signed APK with RSS-managed background update checks, SHA-256 verification and Android installer confirmation." --latest --repo "$REPO"
           else
             gh release create "$TAG" --title "RSS Liquid Flow Pro — Latest Android Release" --notes "Signed APK for device testing and signed Android App Bundle (AAB) for Google Play Console. Android app updates are delivered through Google Play In-App Updates." --latest --target "$GITHUB_SHA" --repo "$REPO"
           fi
           gh release delete-asset "$TAG" update.json --yes --repo "$REPO" || true
-          gh release upload "$TAG" "$APK" "$AAB" --clobber --repo "$REPO"
+          gh release upload "$TAG" "$APK" update.json --clobber --repo "$REPO"
