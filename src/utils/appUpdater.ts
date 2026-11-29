@@ -1,9 +1,8 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
 import {
   AppUpdate,
   AppUpdateAvailability,
   FlexibleUpdateInstallStatus,
-  type PluginListenerHandle,
 } from '@capawesome/capacitor-app-update';
 
 export interface AvailableUpdate {
