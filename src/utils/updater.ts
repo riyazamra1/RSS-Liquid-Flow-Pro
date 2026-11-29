@@ -1,8 +1,8 @@
 // Seamless Auto-Update Utility for RSS Liquid Flow
 // Supports over-the-air (OTA) updates without requiring full app reinstallation.
 
-export const CURRENT_APP_VERSION = '2.5.4';
-export const APP_BUILD_DATE = '2026-11-27';
+export const CURRENT_APP_VERSION = '2.5.5';
+export const APP_BUILD_DATE = '2026-11-29';
 const VERSION_STORAGE_KEY = 'rss-liquid-flow-app-version';
 const PENDING_UPDATE_KEY = 'rss-liquid-flow-pending-update';
 const LAST_CHECK_KEY = 'rss-liquid-flow-last-update-check';
