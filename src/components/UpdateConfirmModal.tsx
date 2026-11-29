@@ -49,7 +49,7 @@ export const UpdateConfirmModal: React.FC<UpdateConfirmModalProps> = ({
 
         <p className="text-sm theme-ink-secondary mb-4">
           {nativeInstall
-            ? `A signed Android update (v${version}) is ready. The game will download the APK and open Android's installer.`
+            ? `Google Play has an Android update (v${version}) ready. Google Play will handle downloading and installation.`
             : `A new web version of RSS Liquid Flow (v${version}) is ready with gameplay improvements.`}
         </p>
 
@@ -57,7 +57,7 @@ export const UpdateConfirmModal: React.FC<UpdateConfirmModalProps> = ({
           <Sparkles className="w-4 h-4 shrink-0 text-amber-500" />
           <span>
             {nativeInstall
-              ? 'Android requires your confirmation to install an APK update. Your saved game data remains on the device.'
+              ? 'Google Play manages the update and installation. Your game progress remains saved.'
               : 'No APK reinstall is required for web updates. Your browser-stored game progress remains available.'}
           </span>
         </div>
