@@ -524,14 +524,19 @@ export function loadProgress(): PlayerProgress {
       : lastFreeSpinDate;
   const rawSpinsToday = Number(rawSpinWheel.spinsToday);
   const spinsToday = Number.isFinite(rawSpinsToday)
-    ? Math.max(0, Math.min(MAX_DAILY_SPINS, Math.floor(rawSpinsToday)))
+    ? Math.max(0, Math.min(MAX_DAILY_SPINS + 1, Math.floor(rawSpinsToday)))
     : lastSpinDate
     ? 1
     : 0;
+  const bonusSpinsDate =
+    typeof rawSpinWheel.bonusSpinsDate === 'string' ? rawSpinWheel.bonusSpinsDate : null;
+  const bonusSpinsToday = Math.max(0, Math.min(1, Math.floor(Number(rawSpinWheel.bonusSpinsToday) || 0)));
   const spinWheel: SpinWheelRecord = {
     lastFreeSpinDate,
     lastSpinDate,
     spinsToday,
+    bonusSpinsDate,
+    bonusSpinsToday,
     totalSpins: Math.max(0, Math.floor(Number(rawSpinWheel.totalSpins) || 0)),
     lastOutcomeLabel:
       typeof rawSpinWheel.lastOutcomeLabel === 'string'
@@ -625,6 +630,8 @@ export function createDefaultProgress(): PlayerProgress {
       lastFreeSpinDate: null,
       lastSpinDate: null,
       spinsToday: 0,
+      bonusSpinsDate: null,
+      bonusSpinsToday: 0,
       totalSpins: 0,
     },
     friends: DEFAULT_STARTER_FRIENDS.map((f) => ({
@@ -1423,19 +1430,45 @@ export function getDailySpinStatus(
       ? Math.max(
           0,
           Math.min(
-            MAX_DAILY_SPINS,
+            MAX_DAILY_SPINS + 1,
             typeof record?.spinsToday === 'number' ? Math.floor(record.spinsToday) : 1
           )
         )
       : 0;
-  const remainingToday = Math.max(0, MAX_DAILY_SPINS - usedToday);
+  const bonusSpinsToday = record?.bonusSpinsDate === referenceDateKey
+    ? Math.max(0, Math.min(1, Math.floor(record.bonusSpinsToday || 0)))
+    : 0;
+  const maxDailySpins = MAX_DAILY_SPINS + bonusSpinsToday;
+  const remainingToday = Math.max(0, maxDailySpins - usedToday);
 
   return {
     usedToday,
     remainingToday,
-    maxDailySpins: MAX_DAILY_SPINS,
+    maxDailySpins,
     canSpinToday: remainingToday > 0,
+    canEarnBonusSpin: usedToday >= MAX_DAILY_SPINS && bonusSpinsToday === 0,
   };
+}
+
+
+/** Grants at most one additional prize-wheel spin per day after a genuine rewarded ad. */
+export function grantAdBonusSpin(
+  progress: PlayerProgress,
+  referenceDateKey: string = formatDateKey()
+): PlayerProgress | null {
+  const status = getDailySpinStatus(progress, referenceDateKey);
+  if (!status.canEarnBonusSpin) return null;
+
+  const updated: PlayerProgress = {
+    ...progress,
+    spinWheel: {
+      ...progress.spinWheel,
+      bonusSpinsDate: referenceDateKey,
+      bonusSpinsToday: 1,
+    },
+  };
+  saveProgress(updated);
+  return updated;
 }
 
 export function getMsUntilNextDailySpinReset(nowMs: number = Date.now()): number {
@@ -1499,7 +1532,7 @@ export function applySpinWheelOutcome(
     nextLifeCount >= MAX_STANDARD_LIVES ? 0 : syncedLives.lastRefillAt;
 
   const currentMissions = normalizeDailyMissions(progress.dailyMissions, referenceDateKey);
-  const nextSpinsToday = Math.min(MAX_DAILY_SPINS, status.usedToday + 1);
+  const nextSpinsToday = Math.min(status.maxDailySpins, status.usedToday + 1);
   const updated: PlayerProgress = {
     ...progress,
     coins: Math.max(0, progress.coins + segment.coins),
@@ -1516,6 +1549,8 @@ export function applySpinWheelOutcome(
       lastFreeSpinDate: referenceDateKey,
       lastSpinDate: referenceDateKey,
       spinsToday: nextSpinsToday,
+      bonusSpinsDate: progress.spinWheel?.bonusSpinsDate ?? null,
+      bonusSpinsToday: progress.spinWheel?.bonusSpinsToday ?? 0,
       totalSpins: (progress.spinWheel?.totalSpins || 0) + 1,
       lastOutcomeLabel: segment.label,
     },
