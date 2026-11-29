@@ -48,7 +48,7 @@ const admobAppId = (process.env.VITE_GOOGLE_ADMOB_APP_ID || 'ca-app-pub-39402560
 if (!/^ca-app-pub-\\d{10,20}~\\d{6,20}$/.test(admobAppId)) {
   throw new Error('VITE_GOOGLE_ADMOB_APP_ID is not a valid AdMob application ID');
 }
-const admobMeta = `        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${admobAppId}" />\\n`;
+const admobMeta = `        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${admobAppId}" />\n`;
 if (!manifest.includes('com.google.android.gms.ads.APPLICATION_ID')) {
   manifest = manifest.replace('</application>', admobMeta + '    </application>');
 } else {
