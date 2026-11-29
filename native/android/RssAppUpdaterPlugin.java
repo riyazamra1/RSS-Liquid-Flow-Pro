@@ -46,6 +46,17 @@ public class RssAppUpdaterPlugin extends Plugin {
                 JSONObject metadata = new JSONObject(readStream(metadataConnection.getInputStream()));
                 metadataConnection.disconnect();
 
+                String metadataPackage = metadata.optString("packageName");
+                if (!getContext().getPackageName().equals(metadataPackage)) {
+                    throw new SecurityException("Update package ID does not match this app");
+                }
+                String metadataApkUrl = metadata.optString("apkUrl");
+                String metadataSha256 = metadata.optString("sha256");
+                if (!metadataApkUrl.startsWith("https://github.com/riyazamra1/RSS-Liquid-Flow-Pro/releases/download/")
+                    || !metadataSha256.matches("(?i)^[a-f0-9]{64}$")) {
+                    throw new SecurityException("Update metadata URL or checksum is invalid");
+                }
+
                 PackageInfo packageInfo = getContext().getPackageManager()
                     .getPackageInfo(getContext().getPackageName(), 0);
                 long installedCode = Build.VERSION.SDK_INT >= 28
@@ -69,8 +80,9 @@ public class RssAppUpdaterPlugin extends Plugin {
     public void downloadAndInstall(PluginCall call) {
         String apkUrl = call.getString("apkUrl");
         String expectedHash = call.getString("sha256");
-        if (apkUrl == null || apkUrl.isEmpty() || expectedHash == null || expectedHash.isEmpty()) {
-            call.reject("Missing APK URL or checksum");
+        if (apkUrl == null || !apkUrl.startsWith("https://github.com/riyazamra1/RSS-Liquid-Flow-Pro/releases/download/")
+            || expectedHash == null || !expectedHash.matches("(?i)^[a-f0-9]{64}$")) {
+            call.reject("Invalid APK URL or SHA-256 checksum");
             return;
         }
 
