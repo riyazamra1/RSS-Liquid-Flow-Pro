@@ -737,8 +737,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       setAuthError('Please enter a valid email address.');
       return;
     }
-    if (password.length < 6) {
-      setAuthError('Password must be at least 6 characters.');
+    if (password.length < 8) {
+      setAuthError('Password must be at least 8 characters.');
       return;
     }
 
@@ -864,8 +864,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       setAuthError('Please enter a valid 6-digit reset code.');
       return;
     }
-    if (newPassword.length < 6) {
-      setAuthError('New password must be at least 6 characters.');
+    if (newPassword.length < 8) {
+      setAuthError('New password must be at least 8 characters.');
       return;
     }
     setForgotSubmitting(true);
