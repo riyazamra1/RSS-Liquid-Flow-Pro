@@ -811,9 +811,10 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       setWelcomePayload({
         mode: 'login',
         email: data.user.email,
-        displayName: data.user.displayName,
-        continueLevel: data.user.continueLevel,
+        displayName: data.user.name || data.user.displayName || normalizedEmail.split('@')[0],
+        continueLevel: Number(data.user.continueLevel) || 1,
         sessionToken: data.token,
+        cloudProgress,
       });
       setStep('welcome');
     } catch {
@@ -896,7 +897,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         setAuthTab('login'); return;
       }
       setAuthSessionToken(loginData.token || null);
-      setWelcomePayload({ mode: 'login', email: loginData.user.email, displayName: loginData.user.name || normalizedEmail.split('@')[0], continueLevel: 1, sessionToken: loginData.token });
+      const cloudProgress = await fetchCloudProgress(loginData.token);
+      setWelcomePayload({ mode: 'login', email: loginData.user.email, displayName: loginData.user.name || normalizedEmail.split('@')[0], continueLevel: 1, sessionToken: loginData.token, cloudProgress });
       setStep('welcome');
     } catch {
       setAuthError('Network error while resetting password.');
@@ -988,7 +990,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         setStep('auth'); setAuthTab('login'); return;
       }
       setAuthSessionToken(loginData.token || null);
-      setWelcomePayload({ mode: 'register', email: loginData.user.email, displayName: loginData.user.name || displayName.trim(), continueLevel: 1, sessionToken: loginData.token });
+      const cloudProgress = await fetchCloudProgress(loginData.token);
+      setWelcomePayload({ mode: 'register', email: loginData.user.email, displayName: loginData.user.name || displayName.trim(), continueLevel: 1, sessionToken: loginData.token, cloudProgress });
       setStep('welcome');
     } catch {
       setVerifyError('Network error while verifying OTP. Please try again.');
