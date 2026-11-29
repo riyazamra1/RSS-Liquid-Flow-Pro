@@ -149,7 +149,7 @@ export const SpinWheelModal: React.FC<SpinWheelModalProps> = ({
             </h2>
             <p className="text-xs theme-ink-secondary mt-0.5 tabular-nums">
               {spinStatus.canSpinToday
-                ? 'Up to 3 daily spins for coins, bonus lives, or luck.'
+                ? '3 free daily spins. Earn one extra spin by watching a rewarded ad.'
                 : `Daily limit reached. 3 fresh spins unlock in ${respinCountdown}.`}
             </p>
           </div>
