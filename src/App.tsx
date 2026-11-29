@@ -151,7 +151,7 @@ export default function App() {
     updateAdSoundSetting(settings.sfx);
   }, [settings.sfx]);
 
-  // Startup update check: native Android receives a signed APK update;
+  // Startup update check: native Android receives a Google Play in-app update;
   // browser/PWA receives the web asset update.
   useEffect(() => {
     let cancelled = false;
@@ -165,7 +165,7 @@ export default function App() {
           setPendingNativeUpdate(nativeUpdate);
           setPendingVersion(version);
           if (settings.autoUpdate) {
-            showToast(`Downloading Android update ${version}. Android will ask you to confirm installation.`);
+            showToast(`Starting Google Play update ${version}…`);
             await downloadNativeUpdate(nativeUpdate);
           } else {
             setUpdateModalOpen(true);
