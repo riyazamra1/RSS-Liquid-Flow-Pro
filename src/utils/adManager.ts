@@ -9,6 +9,19 @@ export interface InterstitialAdResult {
   provider?: 'google-admob-native';
 }
 
+declare global {
+  interface Window {
+    rssAdmobConfig?: {
+      appId: string | null;
+      bannerUnitId: string | null;
+      interstitialUnitId: string | null;
+      rewardedUnitId: string | null;
+      testMode: boolean;
+      soundEnabled?: boolean;
+    };
+  }
+}
+
 export interface AdNetworkConfig {
   googleAdmobAppId: string | null;
   googleAdmobBannerUnitId: string | null;
