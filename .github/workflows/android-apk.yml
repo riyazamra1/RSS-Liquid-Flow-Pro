@@ -5,7 +5,7 @@ on:
   push:
     branches:
       - main
-      - fix/boot-splash-and-rss-auth-flow
+      - 'fix/**'
     paths:
       - "capacitor.config.json"
       - "vite.config.ts"
@@ -15,6 +15,7 @@ on:
       - "native/**"
       - "scripts/**"
       - "package.json"
+      - "server.ts"
       - ".github/workflows/android-apk.yml"
 
 concurrency:
@@ -57,15 +58,24 @@ jobs:
 
       - name: Install web and Capacitor dependencies
         run: |
-          npm install --legacy-peer-deps --no-save --no-package-lock --no-audit --no-fund @capacitor/core@7.4.3 @capacitor/android@7.4.3 @capacitor/cli@7.4.3 @capacitor/assets@3.0.5
+          npm install --legacy-peer-deps --no-save --no-package-lock --no-audit --no-fund @capacitor/core@8.6.3 @capacitor/android@8.6.3 @capacitor/cli@8.6.3 @capacitor/assets@3.0.5 @capacitor-community/admob@8.5.1 @capawesome/capacitor-app-update@8.1.1
+
+      - name: TypeScript validation
+        run: npm run lint
 
       - name: Build web application
+        env:
+          VITE_GOOGLE_ADMOB_APP_ID: ${{ secrets.VITE_GOOGLE_ADMOB_APP_ID }}
+          VITE_GOOGLE_ADMOB_INTERSTITIAL_ID: ${{ secrets.VITE_GOOGLE_ADMOB_INTERSTITIAL_ID }}
+          VITE_GOOGLE_ADMOB_REWARDED_ID: ${{ secrets.VITE_GOOGLE_ADMOB_REWARDED_ID }}
         run: npm run build
 
       - name: Generate native Android project
         run: npx cap add android
 
-      - name: Configure native Android updater and signing
+      - name: Configure Play Store updates, AdMob and signing
+        env:
+          VITE_GOOGLE_ADMOB_APP_ID: ${{ secrets.VITE_GOOGLE_ADMOB_APP_ID }}
         run: node scripts/configure-android-updater.mjs
 
       - name: Generate RSS Liquid Flow app icon and splash screen
@@ -103,25 +113,67 @@ jobs:
           test -n "$RSS_ANDROID_KEY_PASSWORD" || { echo "Missing ANDROID_SIGNING_KEY_PASSWORD"; exit 1; }
           cd android
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
-          test -s app/build/outputs/apk/release/app-release.apk
+          # Prefer Google's Maven Central mirror to avoid transient Maven Central 429 throttling.
+          python3 - <<'PY'
+          from pathlib import Path
+          mirror = "maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }"
+          for relative in ("build.gradle", "settings.gradle", "app/build.gradle"):
+              path = Path(relative)
+              if not path.exists():
+                  continue
+              content = path.read_text()
+              if mirror not in content:
+                  content = content.replace(
+                      "mavenCentral()",
+                      mirror + "\n        mavenCentral()"
+                  )
+                  path.write_text(content)
+          PY
 
-      - name: Verify APK signature and package metadata
+          # Retry transient repository throttling; fail normally for real compilation/signing errors.
+          attempt=1
+          until ./gradlew --no-daemon --max-workers=2 assembleRelease bundleRelease; do
+            if [ "$attempt" -ge 3 ]; then
+              echo "Gradle release build failed after $attempt attempts."
+              exit 1
+            fi
+            echo "Gradle dependency/build attempt $attempt failed; retrying in $((attempt * 20)) seconds."
+            sleep $((attempt * 20))
+            attempt=$((attempt + 1))
+          done
+          test -s app/build/outputs/apk/release/app-release.apk
+          test -s app/build/outputs/bundle/release/app-release.aab
+
+      - name: Verify signed APK and Play Store AAB
+        env:
+          RSS_ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
+          RSS_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
         run: |
           APK=android/app/build/outputs/apk/release/app-release.apk
+          AAB=android/app/build/outputs/bundle/release/app-release.aab
           jarsigner -verify -verbose -certs "$APK" >/dev/null
-          keytool -printcert -jarfile "$APK" | grep -q "CN=Razeen Secure Solution"
-          sha256sum "$APK"
+          jarsigner -verify -verbose -certs "$AAB" >/dev/null
+          certificate_sha256() {
+            sed -n 's/^[[:space:]]*SHA256: //p' | head -n 1 | tr -d ':'
+          }
+          STORE_CERT=$(keytool -list -v -keystore "$RSS_ANDROID_KEYSTORE_FILE" -storepass "$RSS_ANDROID_STORE_PASSWORD" -alias "$RSS_ANDROID_KEY_ALIAS" | certificate_sha256)
+          APK_CERT=$(keytool -printcert -jarfile "$APK" | certificate_sha256)
+          AAB_CERT=$(keytool -printcert -jarfile "$AAB" | certificate_sha256)
+          test -n "$STORE_CERT" && test "$APK_CERT" = "$STORE_CERT" && test "$AAB_CERT" = "$STORE_CERT"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.riyaz.rssliquidflowpro'"
+          sha256sum "$APK" "$AAB"
 
-      - name: Upload signed APK artifact
+      - name: Upload signed Android APK and Play Store AAB
         uses: actions/upload-artifact@v4
         with:
-          name: RSS-Liquid-Flow-Pro-Signed-Android-APK
-          path: android/app/build/outputs/apk/release/app-release.apk
+          name: RSS-Liquid-Flow-Pro-Android-Release
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish latest APK and update metadata
+      - name: Publish signed APK and Play Store AAB
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -129,21 +181,11 @@ jobs:
           TAG=rss-liquid-flow-pro-latest
           REPO=${GITHUB_REPOSITORY}
           APK=android/app/build/outputs/apk/release/app-release.apk
-          VERSION_CODE=${GITHUB_RUN_NUMBER}
-          VERSION_NAME=1.0.${VERSION_CODE}
-          APK_SHA256=$(sha256sum "$APK" | awk '{print $1}')
-          APK_URL="https://github.com/${REPO}/releases/download/${TAG}/app-release.apk"
-          cat > update.json <<EOF
-          {
-            "versionCode": ${VERSION_CODE},
-            "versionName": "${VERSION_NAME}",
-            "apkUrl": "${APK_URL}",
-            "sha256": "${APK_SHA256}"
-          }
-          EOF
+          AAB=android/app/build/outputs/bundle/release/app-release.aab
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "RSS Liquid Flow Pro — Latest Android APK" --notes "Latest signed Android APK. Android will request user confirmation for package installation." --latest --repo "$REPO"
+            gh release edit "$TAG" --title "RSS Liquid Flow Pro — Latest Android Release" --notes "Signed APK for device testing and signed Android App Bundle (AAB) for Google Play Console. Android app updates are delivered through Google Play In-App Updates." --latest --repo "$REPO"
           else
-            gh release create "$TAG" --title "RSS Liquid Flow Pro — Latest Android APK" --notes "Latest signed Android APK. Android will request user confirmation for package installation." --latest --target "$GITHUB_SHA" --repo "$REPO"
+            gh release create "$TAG" --title "RSS Liquid Flow Pro — Latest Android Release" --notes "Signed APK for device testing and signed Android App Bundle (AAB) for Google Play Console. Android app updates are delivered through Google Play In-App Updates." --latest --target "$GITHUB_SHA" --repo "$REPO"
           fi
-          gh release upload "$TAG" "$APK" update.json --clobber --repo "$REPO"
+          gh release delete-asset "$TAG" update.json --yes --repo "$REPO" || true
+          gh release upload "$TAG" "$APK" "$AAB" --clobber --repo "$REPO"

@@ -1,16 +1,5 @@
-/**
- * Google AdMob Manager for RSS Liquid Flow
- * Strictly enables ONLY Google AdMob (Native Android Capacitor/WebView bridge).
- *
- * Build-Mode Isolation Policy:
- * - Development builds (`VITE_GOOGLE_ADS_TEST_MODE === "true"`, non-PROD):
- *   Uses ONLY official Google AdMob test App & Ad Unit IDs (`ca-app-pub-3940256099942544/...`).
- *   Never uses production ad unit IDs during development.
- * - Production/release builds (`import.meta.env.PROD === true`, `VITE_GOOGLE_ADS_TEST_MODE === "false"`):
- *   Uses ONLY approved production AdMob App & Ad Unit IDs (`VITE_GOOGLE_ADMOB_*`).
- *   Explicitly rejects Google's test publisher ID (`ca-app-pub-3940256099942544`) so
- *   production builds can never accidentally serve test advertisements or mix configurations.
- */
+import { Capacitor } from '@capacitor/core';
+import { AdMob, AdmobConsentStatus } from '@capacitor-community/admob';
 
 export type AdBannerPlacement = 'dashboard' | 'rewards' | 'puzzle';
 export type InterstitialPlacement = 'level_complete' | 'screen_transition';
@@ -20,35 +9,8 @@ export interface InterstitialAdResult {
   provider?: 'google-admob-native';
 }
 
-export interface AdNetworkConfig {
-  googleAdmobAppId: string | null;
-  googleAdmobBannerUnitId: string | null;
-  googleAdmobInterstitialUnitId: string | null;
-  googleAdmobRewardedUnitId: string | null;
-  googleTestMode: boolean;
-}
-
-interface CustomInterstitialAdsBridge {
-  isInterstitialReady?: () => boolean;
-  showInterstitialAd: (
-    placement: InterstitialPlacement,
-    adUnitId?: string
-  ) => Promise<boolean>;
-}
-
-interface CustomBannerAdsBridge {
-  showBannerAd?: (options: {
-    placement: AdBannerPlacement;
-    adUnitId?: string;
-    position?: 'top' | 'bottom';
-  }) => Promise<boolean> | boolean;
-  hideBannerAd?: () => Promise<void> | void;
-}
-
 declare global {
   interface Window {
-    rssInterstitialAds?: CustomInterstitialAdsBridge;
-    rssBannerAds?: CustomBannerAdsBridge;
     rssAdmobConfig?: {
       appId: string | null;
       bannerUnitId: string | null;
@@ -60,65 +22,64 @@ declare global {
   }
 }
 
+export interface AdNetworkConfig {
+  googleAdmobAppId: string | null;
+  googleAdmobBannerUnitId: string | null;
+  googleAdmobInterstitialUnitId: string | null;
+  googleAdmobRewardedUnitId: string | null;
+  googleTestMode: boolean;
+}
+
 const ADMOB_APP_ID_RE = /^ca-app-pub-\d{10,20}~\d{6,20}$/;
 const ADMOB_UNIT_ID_RE = /^ca-app-pub-\d{10,20}\/\d{6,20}$/;
-
-// Official Google AdMob Android Test Publisher Prefix & Test IDs (used ONLY in development)
 const GOOGLE_TEST_PUBLISHER_PREFIX = 'ca-app-pub-3940256099942544';
 const GOOGLE_ADMOB_TEST_APP_ID = 'ca-app-pub-3940256099942544~3347511713';
 const GOOGLE_ADMOB_TEST_BANNER_UNIT = 'ca-app-pub-3940256099942544/6300978111';
 const GOOGLE_ADMOB_TEST_INTERSTITIAL_UNIT = 'ca-app-pub-3940256099942544/1033173712';
 const GOOGLE_ADMOB_TEST_REWARDED_UNIT = 'ca-app-pub-3940256099942544/5224354917';
 
-const INTERSTITIAL_LEVEL_CADENCE = 3;
+// Interstitials are intentionally sparse: first after 20 completed levels, then every 20.
+const INTERSTITIAL_LEVEL_CADENCE = 20;
 const INTERSTITIAL_COOLDOWN_MS = 90 * 1000;
 
-let adNetworksInitialized = false;
-let completedLevelsSinceLastInterstitial = 0;
+const INTERSTITIAL_PENDING_KEY = 'rss-liquid-flow-pro-interstitial-pending-milestone';
+const INTERSTITIAL_ATTEMPTED_KEY = 'rss-liquid-flow-pro-interstitial-attempted-milestone';
+let pendingInterstitialMilestone = 0;
 let lastInterstitialShownAt = 0;
+let adMobInitialized = false;
+let adMobInitialization: Promise<boolean> | null = null;
 
-/**
- * Reads and validates an approved production AdMob ID.
- * Strictly rejects any Google test publisher ID (`ca-app-pub-3940256099942544`)
- * so production builds can never use test advertisements.
- */
-function readProductionAdmobId(
-  key: keyof ImportMetaEnv,
-  pattern: RegExp
-): string | null {
-  const raw = import.meta.env?.[key];
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  if (!pattern.test(trimmed)) return null;
-  if (trimmed.startsWith(GOOGLE_TEST_PUBLISHER_PREFIX)) {
-    return null;
+function readMilestone(key: string): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    return Math.max(0, Math.floor(Number(window.localStorage.getItem(key)) || 0));
+  } catch {
+    return 0;
   }
-  return trimmed;
 }
 
-/**
- * Resolves whether test mode is active.
- * - Production/release builds (`import.meta.env.PROD === true`) ALWAYS return `false`.
- * - Development builds default to `true` (or read `VITE_GOOGLE_ADS_TEST_MODE`).
- */
+function writeMilestone(key: string, value: number): void {
+  if (typeof window === 'undefined') return;
+  try { window.localStorage.setItem(key, String(value)); } catch { /* storage may be unavailable */ }
+}
+
+function readProductionAdmobId(key: string, pattern: RegExp): string | null {
+  const raw = (import.meta.env as unknown as Record<string, unknown> | undefined)?.[key];
+  if (typeof raw !== 'string') return null;
+  const value = raw.trim();
+  if (!pattern.test(value) || value.startsWith(GOOGLE_TEST_PUBLISHER_PREFIX)) return null;
+  return value;
+}
+
 function resolveGoogleTestMode(): boolean {
-  if (import.meta.env.PROD) {
-    return false;
-  }
+  if (import.meta.env.PROD) return false;
   const raw = import.meta.env?.VITE_GOOGLE_ADS_TEST_MODE;
-  if (typeof raw !== 'string' || !raw.trim()) {
-    return true;
-  }
-  const lower = raw.trim().toLowerCase();
-  if (lower === 'false' || lower === '0' || lower === 'off') return false;
-  return true;
+  if (typeof raw !== 'string' || !raw.trim()) return true;
+  return !['false', '0', 'off'].includes(raw.trim().toLowerCase());
 }
 
 export function getAdNetworkConfig(): AdNetworkConfig {
-  const googleTestMode = resolveGoogleTestMode();
-
-  // Strictly isolate development test ads from production ads — never mix them
-  if (googleTestMode) {
+  if (resolveGoogleTestMode()) {
     return {
       googleAdmobAppId: GOOGLE_ADMOB_TEST_APP_ID,
       googleAdmobBannerUnitId: GOOGLE_ADMOB_TEST_BANNER_UNIT,
@@ -131,101 +92,104 @@ export function getAdNetworkConfig(): AdNetworkConfig {
   return {
     googleAdmobAppId: readProductionAdmobId('VITE_GOOGLE_ADMOB_APP_ID', ADMOB_APP_ID_RE),
     googleAdmobBannerUnitId: readProductionAdmobId('VITE_GOOGLE_ADMOB_BANNER_ID', ADMOB_UNIT_ID_RE),
-    googleAdmobInterstitialUnitId: readProductionAdmobId(
-      'VITE_GOOGLE_ADMOB_INTERSTITIAL_ID',
-      ADMOB_UNIT_ID_RE
-    ),
-    googleAdmobRewardedUnitId: readProductionAdmobId(
-      'VITE_GOOGLE_ADMOB_REWARDED_ID',
-      ADMOB_UNIT_ID_RE
-    ),
+    googleAdmobInterstitialUnitId: readProductionAdmobId('VITE_GOOGLE_ADMOB_INTERSTITIAL_ID', ADMOB_UNIT_ID_RE),
+    googleAdmobRewardedUnitId: readProductionAdmobId('VITE_GOOGLE_ADMOB_REWARDED_ID', ADMOB_UNIT_ID_RE),
     googleTestMode: false,
   };
 }
 
-/**
- * Bootstraps Google AdMob configuration for the Native Android WebView / Capacitor bridge.
- */
+/** Collect UMP consent before initializing AdMob. Never blocks gameplay if consent/SDK fails. */
+export async function ensureAdMobReady(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return false;
+  const config = getAdNetworkConfig();
+  if (!config.googleAdmobAppId) return false;
+  if (adMobInitialized) return true;
+  if (adMobInitialization) return adMobInitialization;
+
+  adMobInitialization = (async () => {
+    try {
+      let consent = await AdMob.requestConsentInfo();
+      if (
+        consent.isConsentFormAvailable &&
+        consent.status === AdmobConsentStatus.REQUIRED
+      ) {
+        consent = await AdMob.showConsentForm();
+      }
+      if (!consent.canRequestAds) return false;
+      await AdMob.initialize();
+      adMobInitialized = true;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      adMobInitialization = null;
+    }
+  })();
+
+  return adMobInitialization;
+}
+
+/** Retained for settings compatibility; this only publishes validated IDs to the web layer. */
 export function initAdNetworks(options?: { soundEnabled?: boolean }): AdNetworkConfig {
   const cfg = getAdNetworkConfig();
-  if (typeof window === 'undefined' || adNetworksInitialized) {
-    return cfg;
+  if (typeof window !== 'undefined') {
+    window.rssAdmobConfig = {
+      appId: cfg.googleAdmobAppId,
+      bannerUnitId: null, // RSS Liquid Flow Pro never displays persistent banner ads.
+      interstitialUnitId: cfg.googleAdmobInterstitialUnitId,
+      rewardedUnitId: cfg.googleAdmobRewardedUnitId,
+      testMode: cfg.googleTestMode,
+      soundEnabled: options?.soundEnabled ?? true,
+    };
   }
-  adNetworksInitialized = true;
-
-  window.rssAdmobConfig = {
-    appId: cfg.googleAdmobAppId,
-    bannerUnitId: cfg.googleAdmobBannerUnitId,
-    interstitialUnitId: cfg.googleAdmobInterstitialUnitId,
-    rewardedUnitId: cfg.googleAdmobRewardedUnitId,
-    testMode: cfg.googleTestMode,
-    soundEnabled: options?.soundEnabled ?? true,
-  };
-
   return cfg;
 }
 
 export function updateAdSoundSetting(soundEnabled: boolean): void {
-  if (typeof window === 'undefined') return;
-  if (window.rssAdmobConfig) {
+  if (typeof window !== 'undefined' && window.rssAdmobConfig) {
     window.rssAdmobConfig.soundEnabled = soundEnabled;
   }
 }
 
-export function recordLevelCompletionForInterstitial(): void {
-  completedLevelsSinceLastInterstitial += 1;
+export function recordLevelCompletionForInterstitial(totalLevelsCleared: number): void {
+  if (totalLevelsCleared < 1 || totalLevelsCleared % INTERSTITIAL_LEVEL_CADENCE !== 0) return;
+  pendingInterstitialMilestone = totalLevelsCleared;
+  writeMilestone(INTERSTITIAL_PENDING_KEY, totalLevelsCleared);
 }
 
 export function isInterstitialDue(): boolean {
-  if (completedLevelsSinceLastInterstitial < INTERSTITIAL_LEVEL_CADENCE) {
-    return false;
-  }
-  return Date.now() - lastInterstitialShownAt >= INTERSTITIAL_COOLDOWN_MS;
+  const pending = Math.max(pendingInterstitialMilestone, readMilestone(INTERSTITIAL_PENDING_KEY));
+  const attempted = readMilestone(INTERSTITIAL_ATTEMPTED_KEY);
+  return pending > attempted && Date.now() - lastInterstitialShownAt >= INTERSTITIAL_COOLDOWN_MS;
 }
 
-/**
- * Triggers a frequency-capped Google AdMob interstitial ad via the Native Android AdMob bridge.
- */
+/** A single non-rewarded interstitial may be attempted at each 20-level milestone. */
 export async function maybeShowInterstitialAd(
-  placement: InterstitialPlacement = 'level_complete',
+  _placement: InterstitialPlacement = 'level_complete',
   force = false
 ): Promise<InterstitialAdResult> {
-  if (typeof window === 'undefined') {
+  if (!Capacitor.isNativePlatform()) return { status: 'unavailable' };
+  if (!force && !isInterstitialDue()) return { status: 'skipped' };
+
+  // Consume this milestone even if inventory is empty, so players are not asked again at level 21.
+  const milestone = Math.max(pendingInterstitialMilestone, readMilestone(INTERSTITIAL_PENDING_KEY));
+  writeMilestone(INTERSTITIAL_ATTEMPTED_KEY, milestone);
+  pendingInterstitialMilestone = 0;
+
+  const config = getAdNetworkConfig();
+  if (!config.googleAdmobInterstitialUnitId || !(await ensureAdMobReady())) {
     return { status: 'unavailable' };
   }
-  if (!force && !isInterstitialDue()) {
-    return { status: 'skipped' };
-  }
 
-  const cfg = initAdNetworks();
-  if (!cfg.googleAdmobInterstitialUnitId) {
+  try {
+    const prepared = await AdMob.prepareInterstitial({
+      adId: config.googleAdmobInterstitialUnitId,
+      immersiveMode: true,
+    });
+    await AdMob.showInterstitial({ adId: prepared.adUnitId });
+    lastInterstitialShownAt = Date.now();
+    return { status: 'shown', provider: 'google-admob-native' };
+  } catch {
     return { status: 'unavailable' };
   }
-
-  if (
-    window.rssInterstitialAds &&
-    typeof window.rssInterstitialAds.showInterstitialAd === 'function'
-  ) {
-    const ready =
-      typeof window.rssInterstitialAds.isInterstitialReady === 'function'
-        ? window.rssInterstitialAds.isInterstitialReady()
-        : true;
-    if (ready) {
-      try {
-        const shown = await window.rssInterstitialAds.showInterstitialAd(
-          placement,
-          cfg.googleAdmobInterstitialUnitId
-        );
-        if (shown) {
-          completedLevelsSinceLastInterstitial = 0;
-          lastInterstitialShownAt = Date.now();
-          return { status: 'shown', provider: 'google-admob-native' };
-        }
-      } catch {
-        // Ignore bridge errors
-      }
-    }
-  }
-
-  return { status: 'unavailable' };
 }

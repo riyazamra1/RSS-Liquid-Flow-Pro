@@ -18,6 +18,7 @@ interface SpinWheelModalProps {
   sfxEnabled: boolean;
   reduceMotion: boolean;
   onSpinOutcome: (segment: SpinWheelSegment, usedFreeSpin: boolean) => void;
+  onWatchExtraSpin: () => Promise<boolean>;
   onClose: () => void;
 }
 
@@ -43,11 +44,13 @@ export const SpinWheelModal: React.FC<SpinWheelModalProps> = ({
   sfxEnabled,
   reduceMotion,
   onSpinOutcome,
+  onWatchExtraSpin,
   onClose,
 }) => {
   const [rotation, setRotation] = useState(0);
   const [isSpinning, setIsSpinning] = useState(false);
   const [lastResult, setLastResult] = useState<SpinWheelSegment | null>(null);
+  const [extraSpinLoading, setExtraSpinLoading] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const timerRef = useRef<number | null>(null);
 
@@ -82,6 +85,17 @@ export const SpinWheelModal: React.FC<SpinWheelModalProps> = ({
   const respinCountdown = formatCountdownHMS(msUntilRespin);
 
   const sliceAngle = 360 / SPIN_WHEEL_SEGMENTS.length;
+
+  const handleWatchExtraSpin = async () => {
+    if (!spinStatus.canEarnBonusSpin || extraSpinLoading) return;
+    setExtraSpinLoading(true);
+    try {
+      await onWatchExtraSpin();
+    } finally {
+      setExtraSpinLoading(false);
+      setNowMs(Date.now());
+    }
+  };
 
   const handleSpin = () => {
     if (!canSpin) return;
@@ -135,7 +149,7 @@ export const SpinWheelModal: React.FC<SpinWheelModalProps> = ({
             </h2>
             <p className="text-xs theme-ink-secondary mt-0.5 tabular-nums">
               {spinStatus.canSpinToday
-                ? 'Up to 3 daily spins for coins, bonus lives, or luck.'
+                ? '3 free daily spins. Earn one extra spin by watching a rewarded ad.'
                 : `Daily limit reached. 3 fresh spins unlock in ${respinCountdown}.`}
             </p>
           </div>
@@ -346,8 +360,21 @@ export const SpinWheelModal: React.FC<SpinWheelModalProps> = ({
           </div>
         )}
 
+        {/* One optional rewarded ad can unlock one additional spin after the 3 free daily spins. */}
+        {!spinStatus.canSpinToday && spinStatus.canEarnBonusSpin && !isSpinning && (
+          <button
+            type="button"
+            onClick={() => void handleWatchExtraSpin()}
+            disabled={extraSpinLoading}
+            className="mt-4 w-full min-h-[48px] rounded-2xl border border-amber-400/60 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 font-bold inline-flex items-center justify-center gap-2 disabled:opacity-60"
+          >
+            {extraSpinLoading ? <RotateCw className="w-4 h-4 animate-spin" /> : <Gift className="w-4 h-4" />}
+            <span>{extraSpinLoading ? 'Loading rewarded ad…' : 'Watch an ad · Unlock +1 extra spin'}</span>
+          </button>
+        )}
+
         {/* Prominent Respin Countdown Panel when Daily Spins Are Exhausted */}
-        {!spinStatus.canSpinToday && !isSpinning && (
+        {!spinStatus.canSpinToday && !spinStatus.canEarnBonusSpin && !isSpinning && (
           <div className="mt-4 rounded-2xl border border-[#F3BCA8] dark:border-[#245A76] bg-[#FFF5EF] dark:bg-[#10293E] px-4 py-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-[#FFE5D9] dark:bg-[#173B57] text-[#E55A3C] dark:text-[#2BD4C5] flex items-center justify-center shrink-0">
@@ -368,7 +395,7 @@ export const SpinWheelModal: React.FC<SpinWheelModalProps> = ({
           </div>
         )}
 
-        {/* Primary Action Button (Strict 3/day Limit — No Paid Extra Spins) */}
+        {/* Primary action: 3 free spins plus at most 1 rewarded bonus spin per day. */}
         <div className="mt-4 flex flex-col gap-2">
           <button
             type="button"

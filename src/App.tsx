@@ -8,7 +8,6 @@ import {
   Settings,
   User,
 } from 'lucide-react';
-import { AdBannerSlot } from './components/AdBannerSlot';
 import { AnimatedDashboardBackdrop } from './components/AnimatedDashboardBackdrop';
 import { BottomNavBar } from './components/BottomNavBar';
 import { DailyRewardModal } from './components/DailyRewardModal';
@@ -51,6 +50,7 @@ import {
   applyDailyLoginClaim,
   applyDailyMissionDelta,
   applySpinWheelOutcome,
+  grantAdBonusSpin,
   canSpinFreeToday,
   claimDailyMissionReward,
   claimLifeFromFriend,
@@ -73,7 +73,9 @@ import {
   sendLifeToFriend,
 } from './utils/storage';
 import { applyThemeToDocument } from './utils/themes';
+import { requestRewardedAd } from './utils/rewardedAds';
 import { applyAppUpdate, checkForAppUpdates } from './utils/updater';
+import { checkNativeUpdate, downloadNativeUpdate, type AvailableUpdate } from './utils/appUpdater';
 import {
   getMasteryLevelNumber,
   getMasteryMilestone,
@@ -124,7 +126,8 @@ export default function App() {
     return localStorage.getItem('rss-liquid-flow-auth');
   });
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
-  const [pendingVersion, setPendingVersion] = useState('2.5.4');
+  const [pendingVersion, setPendingVersion] = useState('2.5.6');
+  const [pendingNativeUpdate, setPendingNativeUpdate] = useState<AvailableUpdate | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [lifeClockNow, setLifeClockNow] = useState(() => Date.now());
 
@@ -148,20 +151,42 @@ export default function App() {
     updateAdSoundSetting(settings.sfx);
   }, [settings.sfx]);
 
-  // Startup background check for seamless OTA updates (no reinstall needed)
+  // Startup update check: native Android receives a Google Play in-app update;
+  // browser/PWA receives the web asset update.
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      const res = await checkForAppUpdates();
-      if (cancelled || !res.hasUpdate) return;
-      if (settings.autoUpdate) {
-        // Automatically update in-place without requiring reinstallation
-        showToast(`Updating automatically to v${res.latestVersion}…`);
-        await applyAppUpdate(res.latestVersion);
-      } else {
-        // Prompt user for confirmation before updating
-        setPendingVersion(res.latestVersion);
-        setUpdateModalOpen(true);
+    void (async () => {
+      try {
+        const nativeUpdate = await checkNativeUpdate();
+        if (cancelled) return;
+        if (nativeUpdate) {
+          if (!nativeUpdate.available) return;
+          const version = nativeUpdate.versionName || `build ${nativeUpdate.versionCode ?? ''}`;
+          setPendingNativeUpdate(nativeUpdate);
+          setPendingVersion(version);
+          if (settings.autoUpdate) {
+            showToast(`Starting Google Play update ${version}…`);
+            await downloadNativeUpdate(nativeUpdate);
+          } else {
+            setUpdateModalOpen(true);
+          }
+          return;
+        }
+
+        const res = await checkForAppUpdates();
+        if (cancelled || !res.hasUpdate) return;
+        setPendingNativeUpdate(null);
+        if (settings.autoUpdate) {
+          showToast(`Updating web app to v${res.latestVersion}…`);
+          await applyAppUpdate(res.latestVersion);
+        } else {
+          setPendingVersion(res.latestVersion);
+          setUpdateModalOpen(true);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          showToast(error instanceof Error ? `Update check failed: ${error.message}` : 'Update check failed.');
+        }
       }
     })();
     return () => {
@@ -272,17 +297,40 @@ export default function App() {
   };
 
   const handleCheckForUpdates = useCallback(async () => {
-    const res = await checkForAppUpdates();
-    if (!res.hasUpdate) {
-      showToast(`RSS Liquid Flow v${res.currentVersion} is up to date.`);
-      return;
-    }
-    if (settings.autoUpdate) {
-      showToast(`Applying v${res.latestVersion} automatically…`);
-      await applyAppUpdate(res.latestVersion);
-    } else {
-      setPendingVersion(res.latestVersion);
-      setUpdateModalOpen(true);
+    try {
+      const nativeUpdate = await checkNativeUpdate();
+      if (nativeUpdate) {
+        if (!nativeUpdate.available) {
+          showToast('RSS Liquid Flow Android is up to date.');
+          return;
+        }
+        const version = nativeUpdate.versionName || `build ${nativeUpdate.versionCode ?? ''}`;
+        setPendingNativeUpdate(nativeUpdate);
+        setPendingVersion(version);
+        if (settings.autoUpdate) {
+          showToast(`Downloading Android update ${version}. Android will ask you to confirm installation.`);
+          await downloadNativeUpdate(nativeUpdate);
+        } else {
+          setUpdateModalOpen(true);
+        }
+        return;
+      }
+
+      const res = await checkForAppUpdates();
+      if (!res.hasUpdate) {
+        showToast(`RSS Liquid Flow v${res.currentVersion} is up to date.`);
+        return;
+      }
+      setPendingNativeUpdate(null);
+      if (settings.autoUpdate) {
+        showToast(`Applying web update v${res.latestVersion}…`);
+        await applyAppUpdate(res.latestVersion);
+      } else {
+        setPendingVersion(res.latestVersion);
+        setUpdateModalOpen(true);
+      }
+    } catch (error) {
+      showToast(error instanceof Error ? `Update check failed: ${error.message}` : 'Update check failed.');
     }
   }, [settings.autoUpdate, showToast]);
 
@@ -435,7 +483,8 @@ export default function App() {
     (segment: SpinWheelSegment, usedFreeSpin: boolean) => {
       const updated = applySpinWheelOutcome(progress, segment, usedFreeSpin, todayKey);
       if (!updated) {
-        showToast('Daily spin limit reached (3/3). Come back tomorrow!');
+        const limit = getDailySpinStatus(progress, todayKey).maxDailySpins;
+        showToast(`Daily spin limit reached (${limit}/${limit}). Come back tomorrow!`);
         return;
       }
       setProgress(updated);
@@ -444,7 +493,7 @@ export default function App() {
         showToast(
           nextStatus.remainingToday > 0
             ? `Better luck next time! ${nextStatus.remainingToday} ${nextStatus.remainingToday === 1 ? 'spin' : 'spins'} left today.`
-            : 'Better luck next time! Daily spin limit reached (3/3).'
+            : `Better luck next time! Daily spin limit reached (${nextStatus.usedToday}/${nextStatus.maxDailySpins}).`
         );
       } else {
         showToast(
@@ -454,6 +503,28 @@ export default function App() {
     },
     [progress, todayKey, showToast]
   );
+
+  const handleWatchExtraSpin = useCallback(async (): Promise<boolean> => {
+    if (!getDailySpinStatus(latestProgressRef.current, todayKey).canEarnBonusSpin) {
+      showToast('The daily bonus spin has already been claimed.');
+      return false;
+    }
+    const ad = await requestRewardedAd('extra-spin');
+    if (ad.status !== 'rewarded') {
+      showToast(ad.message);
+      return false;
+    }
+    const updated = grantAdBonusSpin(latestProgressRef.current, todayKey);
+    if (!updated) {
+      showToast('The daily bonus spin is already used.');
+      return false;
+    }
+    latestProgressRef.current = updated;
+    setProgress(updated);
+    soundFx.reward(settings.sfx);
+    showToast('Rewarded ad complete · +1 extra Prize Wheel spin unlocked!');
+    return true;
+  }, [todayKey, settings.sfx, showToast]);
 
   const openLevel = useCallback(
     (level: number, isDaily = false) => {
@@ -582,7 +653,10 @@ export default function App() {
         const key = String(payload.levelId);
         const firstClear = !nextCompleted[key];
         nextCompleted[key] = true;
-        if (firstClear) levelsCleared += 1;
+        if (firstClear) {
+          levelsCleared += 1;
+          recordLevelCompletionForInterstitial(levelsCleared);
+        }
         nextStars[key] = Math.max(Number(nextStars[key]) || 0, earnedStars);
         nextScores[key] = Math.max(Number(nextScores[key]) || 0, fiveDigitScoreIncrement);
         if (payload.timeTakenSec && payload.timeTakenSec > 0) {
@@ -603,7 +677,6 @@ export default function App() {
         if (payload.levelId >= currentLevel) {
           currentLevel = unlockedNext;
         }
-        recordLevelCompletionForInterstitial();
       }
 
       const nextAchievements = { ...prev.achievements };
@@ -1066,7 +1139,6 @@ export default function App() {
               onOpenWheel={() => setWheelModalOpen(true)}
               onOpenMasteryShowcase={(lv) => setMasteryShowcaseLevel(lv)}
             />
-            <AdBannerSlot placement="dashboard" className="-mt-20 mb-28" />
           </>
         )}
 
@@ -1124,7 +1196,6 @@ export default function App() {
               onClaimFriendLife={handleClaimFriendLife}
               onAddFriend={handleAddFriend}
             />
-            <AdBannerSlot placement="rewards" className="-mt-20 mb-28" />
           </>
         )}
 
@@ -1213,6 +1284,7 @@ export default function App() {
         sfxEnabled={settings.sfx}
         reduceMotion={settings.reduceMotion}
         onSpinOutcome={handleSpinOutcome}
+        onWatchExtraSpin={handleWatchExtraSpin}
         onClose={() => setWheelModalOpen(false)}
       />
 
@@ -1227,15 +1299,27 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
       />
 
-      {/* Manual Update Confirmation Modal when Auto-Update is OFF */}
+      {/* Update confirmation: Android installs a signed APK; web applies refreshed assets. */}
       <UpdateConfirmModal
         open={updateModalOpen}
         version={pendingVersion}
+        nativeInstall={Boolean(pendingNativeUpdate)}
         onConfirm={() => {
           setUpdateModalOpen(false);
-          void applyAppUpdate(pendingVersion);
+          if (pendingNativeUpdate) {
+            void downloadNativeUpdate(pendingNativeUpdate).catch((error) => {
+              showToast(error instanceof Error ? error.message : 'Could not download Android update.');
+            });
+          } else {
+            void applyAppUpdate(pendingVersion).catch((error) => {
+              showToast(error instanceof Error ? error.message : 'Could not apply web update.');
+            });
+          }
         }}
-        onDismiss={() => setUpdateModalOpen(false)}
+        onDismiss={() => {
+          setUpdateModalOpen(false);
+          setPendingNativeUpdate(null);
+        }}
       />
 
       {/* Celebratory Mastery Level Badge Reveal (every 10 levels cleared) */}

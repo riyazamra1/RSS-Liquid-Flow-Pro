@@ -596,8 +596,8 @@ async function startServer() {
 
   app.get('/api/version', (_req: Request, res: Response) => {
     res.json({
-      version: '2.5.5',
-      latestVersion: process.env.LATEST_APP_VERSION || '2.5.5',
+      version: '2.5.6',
+      latestVersion: process.env.LATEST_APP_VERSION || '2.5.6',
       releaseDate: '2026-11-29',
       releaseNotes: 'Performance updates, liquid sorting physics & auto-sync enhancements.',
     });

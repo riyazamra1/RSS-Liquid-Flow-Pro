@@ -1,39 +1,13 @@
-import React, { useEffect, useMemo } from 'react';
-import { AdBannerPlacement, getAdNetworkConfig, initAdNetworks } from '../utils/adManager';
+import React from 'react';
 
 export interface AdBannerSlotProps {
-  placement: AdBannerPlacement;
+  placement: 'dashboard' | 'rewards' | 'puzzle';
   className?: string;
 }
 
 /**
- * AdBannerSlot
- * Strictly drives Native Android Google AdMob banners via `window.rssBannerAds`
- * when running inside the Android AdMob host. Renders zero AdSense or web placeholder boxes.
+ * RSS Liquid Flow Pro intentionally has no persistent banner advertisements.
+ * Ads are limited to the 20-level interstitial milestone and player-requested
+ * rewarded actions (extra jar, time, moves, life progress, and bonus spin).
  */
-export const AdBannerSlot: React.FC<AdBannerSlotProps> = ({ placement }) => {
-  const config = useMemo(() => getAdNetworkConfig(), []);
-
-  useEffect(() => {
-    initAdNetworks();
-    if (
-      typeof window !== 'undefined' &&
-      window.rssBannerAds &&
-      typeof window.rssBannerAds.showBannerAd === 'function' &&
-      config.googleAdmobBannerUnitId
-    ) {
-      void window.rssBannerAds.showBannerAd({
-        placement,
-        adUnitId: config.googleAdmobBannerUnitId,
-        position: 'bottom',
-      });
-      return () => {
-        if (window.rssBannerAds && typeof window.rssBannerAds.hideBannerAd === 'function') {
-          void window.rssBannerAds.hideBannerAd();
-        }
-      };
-    }
-  }, [config.googleAdmobBannerUnitId, placement]);
-
-  return null;
-};
+export const AdBannerSlot: React.FC<AdBannerSlotProps> = () => null;
