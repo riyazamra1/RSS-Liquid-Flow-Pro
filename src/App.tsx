@@ -8,7 +8,6 @@ import {
   Settings,
   User,
 } from 'lucide-react';
-import { AdBannerSlot } from './components/AdBannerSlot';
 import { AnimatedDashboardBackdrop } from './components/AnimatedDashboardBackdrop';
 import { BottomNavBar } from './components/BottomNavBar';
 import { DailyRewardModal } from './components/DailyRewardModal';
@@ -51,6 +50,7 @@ import {
   applyDailyLoginClaim,
   applyDailyMissionDelta,
   applySpinWheelOutcome,
+  grantAdBonusSpin,
   canSpinFreeToday,
   claimDailyMissionReward,
   claimLifeFromFriend,
@@ -73,6 +73,7 @@ import {
   sendLifeToFriend,
 } from './utils/storage';
 import { applyThemeToDocument } from './utils/themes';
+import { requestRewardedAd } from './utils/rewardedAds';
 import { applyAppUpdate, checkForAppUpdates } from './utils/updater';
 import { checkNativeUpdate, downloadNativeUpdate, type AvailableUpdate } from './utils/appUpdater';
 import {
@@ -501,6 +502,28 @@ export default function App() {
     },
     [progress, todayKey, showToast]
   );
+
+  const handleWatchExtraSpin = useCallback(async (): Promise<boolean> => {
+    if (!getDailySpinStatus(latestProgressRef.current, todayKey).canEarnBonusSpin) {
+      showToast('The daily bonus spin has already been claimed.');
+      return false;
+    }
+    const ad = await requestRewardedAd('extra-spin');
+    if (ad.status !== 'rewarded') {
+      showToast(ad.message);
+      return false;
+    }
+    const updated = grantAdBonusSpin(latestProgressRef.current, todayKey);
+    if (!updated) {
+      showToast('The daily bonus spin is already used.');
+      return false;
+    }
+    latestProgressRef.current = updated;
+    setProgress(updated);
+    soundFx.reward(settings.sfx);
+    showToast('Rewarded ad complete · +1 extra Prize Wheel spin unlocked!');
+    return true;
+  }, [todayKey, settings.sfx, showToast]);
 
   const openLevel = useCallback(
     (level: number, isDaily = false) => {
@@ -1113,7 +1136,6 @@ export default function App() {
               onOpenWheel={() => setWheelModalOpen(true)}
               onOpenMasteryShowcase={(lv) => setMasteryShowcaseLevel(lv)}
             />
-            <AdBannerSlot placement="dashboard" className="-mt-20 mb-28" />
           </>
         )}
 
@@ -1171,7 +1193,6 @@ export default function App() {
               onClaimFriendLife={handleClaimFriendLife}
               onAddFriend={handleAddFriend}
             />
-            <AdBannerSlot placement="rewards" className="-mt-20 mb-28" />
           </>
         )}
 
@@ -1260,6 +1281,7 @@ export default function App() {
         sfxEnabled={settings.sfx}
         reduceMotion={settings.reduceMotion}
         onSpinOutcome={handleSpinOutcome}
+        onWatchExtraSpin={handleWatchExtraSpin}
         onClose={() => setWheelModalOpen(false)}
       />
 
