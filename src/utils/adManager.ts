@@ -35,7 +35,7 @@ let adMobInitialized = false;
 let adMobInitialization: Promise<boolean> | null = null;
 
 function readProductionAdmobId(key: string, pattern: RegExp): string | null {
-  const raw = (import.meta.env as Record<string, unknown> | undefined)?.[key];
+  const raw = (import.meta.env as unknown as Record<string, unknown> | undefined)?.[key];
   if (typeof raw !== 'string') return null;
   const value = raw.trim();
   if (!pattern.test(value) || value.startsWith(GOOGLE_TEST_PUBLISHER_PREFIX)) return null;
