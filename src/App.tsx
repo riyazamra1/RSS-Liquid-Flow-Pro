@@ -653,7 +653,10 @@ export default function App() {
         const key = String(payload.levelId);
         const firstClear = !nextCompleted[key];
         nextCompleted[key] = true;
-        if (firstClear) levelsCleared += 1;
+        if (firstClear) {
+          levelsCleared += 1;
+          recordLevelCompletionForInterstitial(levelsCleared);
+        }
         nextStars[key] = Math.max(Number(nextStars[key]) || 0, earnedStars);
         nextScores[key] = Math.max(Number(nextScores[key]) || 0, fiveDigitScoreIncrement);
         if (payload.timeTakenSec && payload.timeTakenSec > 0) {
@@ -674,7 +677,6 @@ export default function App() {
         if (payload.levelId >= currentLevel) {
           currentLevel = unlockedNext;
         }
-        recordLevelCompletionForInterstitial();
       }
 
       const nextAchievements = { ...prev.achievements };
