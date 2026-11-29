@@ -21,7 +21,6 @@ import {
   OnboardingAuthResult,
   OnboardingFlow,
   setAuthSessionToken,
-  syncAccountLevel,
   syncAccountProgress,
 } from './components/OnboardingFlow';
 import { OfflineIndicator } from './components/PWAInstallButton';
@@ -762,7 +761,6 @@ export default function App() {
         const authEmail = localStorage.getItem('rss-liquid-flow-auth');
         if (authEmail) {
           saveAccountProgressBackup(authEmail, updated);
-          syncAccountLevel(authEmail, updated.currentLevel);
         }
       }
 
