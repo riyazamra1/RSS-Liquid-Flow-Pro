@@ -2,6 +2,19 @@ name: Android APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "capacitor.config.json"
+      - "vite.config.ts"
+      - "index.html"
+      - "public/**"
+      - "src/**"
+      - "native/**"
+      - "scripts/**"
+      - "package.json"
+      - ".github/workflows/android-apk.yml"
   push:
     branches:
       - main
