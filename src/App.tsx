@@ -148,18 +148,26 @@ export default function App() {
     updateAdSoundSetting(settings.sfx);
   }, [settings.sfx]);
 
-  // Startup background check for seamless OTA updates (no reinstall needed)
+  // Check the signed Android release using the native updater.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       const res = await checkForAppUpdates();
-      if (cancelled || !res.hasUpdate) return;
+      if (cancelled) return;
+      if (res.error) {
+        // Startup checks stay quiet; the user can retry from Settings.
+        console.warn('RSS Liquid Flow update check failed:', res.error);
+        return;
+      }
+      if (!res.hasUpdate) return;
       if (settings.autoUpdate) {
-        // Automatically update in-place without requiring reinstallation
-        showToast(`Updating automatically to v${res.latestVersion}…`);
-        await applyAppUpdate(res.latestVersion);
+        showToast(`Downloading update v${res.latestVersion}…`);
+        try {
+          await applyAppUpdate(res.latestVersion);
+        } catch (error) {
+          showToast(error instanceof Error ? error.message : 'Android update could not be started.');
+        }
       } else {
-        // Prompt user for confirmation before updating
         setPendingVersion(res.latestVersion);
         setUpdateModalOpen(true);
       }
@@ -273,13 +281,21 @@ export default function App() {
 
   const handleCheckForUpdates = useCallback(async () => {
     const res = await checkForAppUpdates();
+    if (res.error) {
+      showToast(`Update check failed: ${res.error}`);
+      return;
+    }
     if (!res.hasUpdate) {
       showToast(`RSS Liquid Flow v${res.currentVersion} is up to date.`);
       return;
     }
     if (settings.autoUpdate) {
-      showToast(`Applying v${res.latestVersion} automatically…`);
-      await applyAppUpdate(res.latestVersion);
+      showToast(`Downloading update v${res.latestVersion}…`);
+      try {
+        await applyAppUpdate(res.latestVersion);
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : 'Android update could not be started.');
+      }
     } else {
       setPendingVersion(res.latestVersion);
       setUpdateModalOpen(true);
@@ -1233,7 +1249,9 @@ export default function App() {
         version={pendingVersion}
         onConfirm={() => {
           setUpdateModalOpen(false);
-          void applyAppUpdate(pendingVersion);
+          void applyAppUpdate(pendingVersion).catch((error) => {
+            showToast(error instanceof Error ? error.message : 'Android update could not be started.');
+          });
         }}
         onDismiss={() => setUpdateModalOpen(false)}
       />
