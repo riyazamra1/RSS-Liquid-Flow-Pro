@@ -681,7 +681,7 @@ export default function App() {
         const authEmail = localStorage.getItem('rss-liquid-flow-auth');
         if (authEmail) {
           saveAccountProgressBackup(authEmail, updated);
-          syncAccountLevel(authEmail, updated.currentLevel);
+          syncAccountLevel(authEmail, updated.currentLevel, updated);
         }
       }
 

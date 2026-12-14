@@ -29,6 +29,17 @@ import {
 } from 'lucide-react';
 import { VictoryConfetti } from './VictoryConfetti';
 import { getCurrentAppVersion } from '../utils/updater';
+import { PlayerProgress } from '../types/game';
+import {
+  loginPlayer,
+  requestPlayerRegistrationOtp,
+  requestPlayerPasswordReset,
+  verifyPlayerRegistrationOtp,
+  verifyPlayerPasswordReset,
+  resetPlayerPassword,
+  RSS_CORE_API,
+  RSS_GAME_PROJECT_KEY,
+} from '../utils/rssAuth';
 
 export interface OnboardingAuthResult {
   mode: 'register' | 'login';
@@ -55,19 +66,24 @@ export function setAuthSessionToken(token: string | null): void {
   inMemorySessionToken = token;
 }
 
-export async function syncAccountLevel(_email: string, level: number): Promise<void> {
-  if (!inMemorySessionToken || !Number.isFinite(level) || level < 1) return;
+export async function syncAccountLevel(_email: string, level: number, progress: PlayerProgress): Promise<void> {
+  if (!inMemorySessionToken || !Number.isFinite(level) || level < 1 || !progress) return;
   try {
-    await fetch('/api/auth/sync-level', {
-      method: 'POST',
+    await fetch(`${RSS_CORE_API}/api/v1/customer-progress`, {
+      method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${inMemorySessionToken}`,
+        'x-rss-app-id': RSS_GAME_PROJECT_KEY,
       },
-      body: JSON.stringify({ level: Math.floor(level) }),
+      body: JSON.stringify({
+        progress: { ...progress, currentLevel: Math.max(progress.currentLevel, Math.floor(level)) },
+        revision: Date.now(),
+        updated_at: Date.now(),
+      }),
     });
   } catch {
-    // Non-blocking background sync
+    // Non-blocking background sync; local progress remains authoritative.
   }
 }
 
@@ -714,8 +730,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       setAuthError('Please enter a valid email address.');
       return;
     }
-    if (password.length < 6) {
-      setAuthError('Password must be at least 6 characters.');
+    if (password.length < 8) {
+      setAuthError('Password must be at least 8 characters.');
       return;
     }
 
@@ -732,20 +748,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
       setAuthSubmitting(true);
       try {
-        const res = await fetch('/api/auth/send-otp', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: normalizedEmail,
-            displayName: cleanName,
-            password,
-          }),
+        const data = await requestPlayerRegistrationOtp({
+          email: normalizedEmail,
+          display_name: cleanName,
+          password,
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          setAuthError(data.error || 'Could not send verification email. Please try again.');
-          return;
-        }
         setOtpDigits(['', '', '', '', '', '']);
         setVerifyError(null);
         setOtpExpiresSec(typeof data.expiresInSeconds === 'number' ? data.expiresInSeconds : 600);
@@ -763,32 +770,17 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       return;
     }
 
-    // Existing account login via server API
+    // Sign in through RSS Core's durable customer account and session store.
     setAuthSubmitting(true);
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: normalizedEmail,
-          password,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok || !data.user) {
-        setAuthError(data.error || 'Login failed. Please verify your email and password.');
-        return;
-      }
-
-      if (typeof data.token === 'string') {
-        setAuthSessionToken(data.token);
-      }
+      const session = await loginPlayer({ email: normalizedEmail, password });
+      setAuthSessionToken(session.token);
       setWelcomePayload({
         mode: 'login',
-        email: data.user.email,
-        displayName: data.user.displayName,
-        continueLevel: data.user.continueLevel,
-        sessionToken: data.token,
+        email: session.user.email,
+        displayName: session.user.name,
+        continueLevel: currentSavedLevel,
+        sessionToken: session.token,
       });
       setStep('welcome');
     } catch {
@@ -809,16 +801,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     }
     setForgotSubmitting(true);
     try {
-      const res = await fetch('/api/auth/forgot-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: normalizedEmail }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        setAuthError(data.error || 'Could not send password reset code.');
-        return;
-      }
+      await requestPlayerPasswordReset(normalizedEmail);
       setForgotMessage(`Password reset code sent to ${normalizedEmail}.`);
       setAuthTab('reset');
     } catch {
@@ -837,35 +820,22 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       setAuthError('Please enter a valid 6-digit reset code.');
       return;
     }
-    if (newPassword.length < 6) {
-      setAuthError('New password must be at least 6 characters.');
+    if (newPassword.length < 8) {
+      setAuthError('New password must be at least 8 characters.');
       return;
     }
     setForgotSubmitting(true);
     try {
-      const res = await fetch('/api/auth/reset-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: normalizedEmail,
-          otp: cleanOtp,
-          newPassword,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok || !data.user) {
-        setAuthError(data.error || 'Password reset failed. Please check your reset code.');
-        return;
-      }
-      if (typeof data.token === 'string') {
-        setAuthSessionToken(data.token);
-      }
+      const verified = await verifyPlayerPasswordReset(normalizedEmail, cleanOtp);
+      await resetPlayerPassword(normalizedEmail, verified.reset_token, newPassword);
+      const session = await loginPlayer({ email: normalizedEmail, password: newPassword });
+      setAuthSessionToken(session.token);
       setWelcomePayload({
         mode: 'login',
-        email: data.user.email,
-        displayName: data.user.displayName,
-        continueLevel: data.user.continueLevel,
-        sessionToken: data.token,
+        email: session.user.email,
+        displayName: session.user.name,
+        continueLevel: currentSavedLevel,
+        sessionToken: session.token,
       });
       setStep('welcome');
     } catch {
@@ -933,31 +903,16 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
     setVerifySubmitting(true);
     try {
-      const res = await fetch('/api/auth/verify-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: email.trim().toLowerCase(),
-          otp: otpCode,
-          displayName: displayName.trim(),
-          password,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok || !data.user) {
-        setVerifyError(data.error || 'Verification failed. Please check your OTP and try again.');
-        return;
-      }
-
-      if (typeof data.token === 'string') {
-        setAuthSessionToken(data.token);
-      }
+      const verified = await verifyPlayerRegistrationOtp(email.trim().toLowerCase(), otpCode);
+      if (!verified.ok) throw new Error('Verification failed. Please check your OTP and try again.');
+      const session = await loginPlayer({ email: email.trim().toLowerCase(), password });
+      setAuthSessionToken(session.token);
       setWelcomePayload({
         mode: 'register',
-        email: data.user.email,
-        displayName: data.user.displayName,
-        continueLevel: data.user.continueLevel,
-        sessionToken: data.token,
+        email: session.user.email,
+        displayName: session.user.name,
+        continueLevel: 1,
+        sessionToken: session.token,
       });
       setStep('welcome');
     } catch {
@@ -974,23 +929,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
     try {
       const normalizedEmail = email.trim().toLowerCase();
-      const res = await fetch('/api/auth/send-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: normalizedEmail,
-          displayName: displayName.trim(),
-          password,
-        }),
+      const data = await requestPlayerRegistrationOtp({
+        email: normalizedEmail,
+        display_name: displayName.trim(),
+        password,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        if (typeof data.retryAfterSeconds === 'number') {
-          setResendCooldownSec(data.retryAfterSeconds);
-        }
-        setVerifyError(data.error || 'Could not resend OTP email right now.');
-        return;
-      }
       setOtpDigits(['', '', '', '', '', '']);
       setOtpExpiresSec(typeof data.expiresInSeconds === 'number' ? data.expiresInSeconds : 600);
       setResendCooldownSec(typeof data.cooldownSeconds === 'number' ? data.cooldownSeconds : 45);
