@@ -51,6 +51,18 @@ async function request<T>(path: string, body: Record<string, unknown>): Promise<
   return payload as T;
 }
 
+export async function requestPlayerRegistrationOtp(input: { email: string; password: string; display_name: string }) {
+  return request<{ ok: boolean; expiresInSeconds: number; cooldownSeconds: number }>(
+    '/api/v1/customer-auth/send-otp', input,
+  );
+}
+
+export async function verifyPlayerRegistrationOtp(email: string, otp: string) {
+  return request<{ ok: boolean; verified: boolean; email: string }>(
+    '/api/v1/customer-auth/verify-otp', { email, otp },
+  );
+}
+
 export async function registerPlayer(input: { email: string; password: string; display_name: string }) {
   return request<{ ok: boolean; registered: boolean; email_verification_required: boolean }>(
     '/api/v1/customer-auth/register', input,
